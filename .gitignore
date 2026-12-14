@@ -1,0 +1,19 @@
+# Secrets and local configuration
+config/env.php
+public/bootstrap-path.php
+.env
+.env.*
+
+# Runtime data
+storage/app.key
+storage/database/*
+storage/backups/*
+storage/logs/*
+storage/cache/*
+storage/skills/*
+!storage/**/.gitkeep
+
+# OS/editor noise
+Thumbs.db
+.DS_Store
+*.log

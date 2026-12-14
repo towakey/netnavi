@@ -1,0 +1,126 @@
+<header class="page-header">
+    <div>
+        <p class="eyebrow">CONFIGURATION</p>
+        <h1>Settings</h1>
+        <p class="muted">人格、モデル、ログイン情報を管理します。</p>
+    </div>
+</header>
+
+<section class="settings-grid">
+    <form class="card settings-card" method="post" action="settings.php">
+        <?= csrf_field() ?>
+        <input type="hidden" name="action" value="personality">
+        <h2>人格設定</h2>
+        <?php if ($personality === null): ?>
+            <p class="warning-text">有効な人格設定がありません。</p>
+        <?php else: ?>
+            <label>名前
+                <input type="text" name="name" value="<?= e($personality['name']) ?>" required maxlength="80">
+            </label>
+            <label>基本人格
+                <textarea name="base_personality" rows="3" required><?= e($personality['base_personality']) ?></textarea>
+            </label>
+            <label>口調
+                <textarea name="tone" rows="2" required><?= e($personality['tone']) ?></textarea>
+            </label>
+            <label>応答スタイル
+                <textarea name="response_style" rows="3" required><?= e($personality['response_style']) ?></textarea>
+            </label>
+            <label>行動方針
+                <textarea name="behavior_policy" rows="3" required><?= e($personality['behavior_policy']) ?></textarea>
+            </label>
+            <label>ユーザーとの関係性
+                <textarea name="relationship" rows="2" required><?= e($personality['relationship']) ?></textarea>
+            </label>
+            <label>行動上の制約
+                <textarea name="behavior_constraints" rows="3" required><?= e($personality['behavior_constraints']) ?></textarea>
+            </label>
+            <label>追加指示
+                <textarea name="custom_instructions" rows="3"><?= e($personality['custom_instructions']) ?></textarea>
+            </label>
+            <button class="primary-button" type="submit">人格設定を保存</button>
+        <?php endif; ?>
+    </form>
+
+    <div class="settings-stack">
+        <form class="card" method="post" action="settings.php" autocomplete="off">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="openrouter">
+            <h2>OpenRouter APIキー</h2>
+            <p>
+                <?php if ($openRouterStatus['configured']): ?>
+                    <span class="key-status ok">設定済み（<?= $openRouterStatus['source'] === 'database' ? 'アプリ保存' : 'env.php' ?>）</span>
+                <?php else: ?>
+                    <span class="key-status missing">未設定</span>
+                <?php endif; ?>
+            </p>
+            <?php if (!$openRouterStatus['database_valid']): ?>
+                <p class="warning-text">保存済みキーを復号できません。新しいキーを保存し直してください。</p>
+            <?php endif; ?>
+            <p class="muted">キーは暗号化してSQLiteへ保存し、画面へ再表示しません。アプリへ保存したキーは env.php より優先されます。</p>
+            <label>新しいAPIキー
+                <input type="password" name="openrouter_api_key" minlength="20" maxlength="300" autocomplete="off" placeholder="sk-or-...">
+            </label>
+            <?php if ($openRouterStatus['database_present']): ?>
+                <label class="inline-check"><input type="checkbox" name="clear_key" value="1"> アプリに保存したキーを削除する</label>
+            <?php endif; ?>
+            <button class="primary-button" type="submit">APIキーを保存</button>
+        </form>
+
+        <form class="card" method="post" action="settings.php">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="models">
+            <h2>モデル設定</h2>
+            <p class="muted">用途別にOpenRouterのモデルIDを設定します。料金単価は1MトークンあたりのUSD目安です。</p>
+            <div class="model-table-wrap">
+                <table class="model-table">
+                    <thead>
+                    <tr>
+                        <th>用途</th>
+                        <th>表示名</th>
+                        <th>Model ID</th>
+                        <th>単価 In/Out</th>
+                        <th>状態</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($models as $model): ?>
+                        <tr>
+                            <td><code><?= e($model['purpose']) ?></code></td>
+                            <td><input type="text" name="models[<?= e($model['id']) ?>][display_name]" value="<?= e($model['display_name']) ?>" required></td>
+                            <td><input type="text" name="models[<?= e($model['id']) ?>][model_id]" value="<?= e($model['model_id']) ?>" required></td>
+                            <td class="cost-inputs">
+                                <input type="number" step="0.000001" min="0" name="models[<?= e($model['id']) ?>][input_cost_per_1m]" value="<?= e($model['input_cost_per_1m']) ?>" aria-label="input cost">
+                                <input type="number" step="0.000001" min="0" name="models[<?= e($model['id']) ?>][output_cost_per_1m]" value="<?= e($model['output_cost_per_1m']) ?>" aria-label="output cost">
+                            </td>
+                            <td class="check-column">
+                                <label><input type="checkbox" name="models[<?= e($model['id']) ?>][is_free]" <?= !empty($model['is_free']) ? 'checked' : '' ?>> 無料</label>
+                                <label><input type="checkbox" name="models[<?= e($model['id']) ?>][enabled]" <?= !empty($model['enabled']) ? 'checked' : '' ?>> 有効</label>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <button class="primary-button" type="submit">モデル設定を保存</button>
+        </form>
+
+        <form class="card" method="post" action="settings.php">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="password">
+            <h2>パスワード変更</h2>
+            <div class="password-grid">
+                <label>現在のパスワード
+                    <input type="password" name="current_password" required autocomplete="current-password">
+                </label>
+                <label>新しいパスワード（<?= e($passwordMinLength) ?>文字以上）
+                    <input type="password" name="new_password" required minlength="<?= e($passwordMinLength) ?>" autocomplete="new-password">
+                </label>
+                <label>新しいパスワード確認
+                    <input type="password" name="confirm_password" required minlength="<?= e($passwordMinLength) ?>" autocomplete="new-password">
+                </label>
+            </div>
+            <button class="secondary-button" type="submit">パスワードを変更</button>
+        </form>
+    </div>
+</section>

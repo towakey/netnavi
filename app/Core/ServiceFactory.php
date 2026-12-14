@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core;
+
+use App\Repositories\ApiUsageRepository;
+use App\Repositories\ConversationRepository;
+use App\Repositories\LoginAttemptRepository;
+use App\Repositories\MessageRepository;
+use App\Repositories\ModelSettingsRepository;
+use App\Repositories\PersonalityRepository;
+use App\Repositories\SystemSettingRepository;
+use App\Repositories\UserRepository;
+use App\Services\ConversationService;
+use App\Services\OpenRouterService;
+use App\Services\SecretManager;
+
+final class ServiceFactory
+{
+    public static function auth(App $app): Auth
+    {
+        return new Auth(
+            new UserRepository($app->db()),
+            new LoginAttemptRepository($app->db()),
+            (int)$app->config('security.login_max_attempts', 5),
+            (int)$app->config('security.login_window_minutes', 15)
+        );
+    }
+
+    public static function conversationService(App $app): ConversationService
+    {
+        return new ConversationService(
+            $app->db(),
+            new ConversationRepository($app->db()),
+            new MessageRepository($app->db()),
+            new PersonalityRepository($app->db()),
+            new ModelSettingsRepository($app->db()),
+            new ApiUsageRepository($app->db()),
+            new OpenRouterService(self::openRouterConfig($app)),
+            (int)$app->config('chat.history_limit', 30),
+            (int)$app->config('chat.max_message_length', 8000)
+        );
+    }
+
+    public static function secretManager(App $app): SecretManager
+    {
+        return new SecretManager($app->root('storage/app.key'));
+    }
+
+    public static function openRouterConfig(App $app): array
+    {
+        $config = $app->config('openrouter', []);
+        $encrypted = (new SystemSettingRepository($app->db()))->get('openrouter_api_key_encrypted', '');
+        if ($encrypted !== '') {
+            try {
+                $apiKey = self::secretManager($app)->decrypt($encrypted);
+                if (is_string($apiKey) && $apiKey !== '') {
+                    $config['api_key'] = $apiKey;
+                }
+            } catch (\Throwable $e) {
+                $app->logger()->error('openrouter api key decrypt failed', ['error' => $e->getMessage()]);
+            }
+        }
+
+        return $config;
+    }
+}

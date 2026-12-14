@@ -1,0 +1,62 @@
+<header class="page-header">
+    <div>
+        <p class="eyebrow">SYSTEM ONLINE</p>
+        <h1>Dashboard</h1>
+        <p class="muted">NETNAVIの状態を確認できます。</p>
+    </div>
+    <a class="primary-button" href="chat.php?new=1">新しい会話</a>
+</header>
+
+<section class="stat-grid">
+    <article class="stat-card">
+        <span>Conversations</span>
+        <strong><?= e($conversationCount) ?></strong>
+        <small>保存された会話</small>
+    </article>
+    <article class="stat-card">
+        <span>Messages</span>
+        <strong><?= e($messageCount) ?></strong>
+        <small>会話メッセージ</small>
+    </article>
+    <article class="stat-card">
+        <span>API Tokens</span>
+        <strong><?= e(number_format((float)$usageTotals['tokens'])) ?></strong>
+        <small><?= e((int)$usageTotals['requests']) ?> requests</small>
+    </article>
+    <article class="stat-card">
+        <span>Estimated Cost</span>
+        <strong>$<?= e(number_format((float)$usageTotals['cost'], 6)) ?></strong>
+        <small>記録ベースの推定値</small>
+    </article>
+</section>
+
+<section class="dashboard-grid">
+    <article class="card">
+        <h2>Agent Core</h2>
+        <dl class="definition-list">
+            <dt>人格名</dt>
+            <dd><?= e($personality['name'] ?? '未設定') ?></dd>
+            <dt>口調</dt>
+            <dd><?= e(str_limit((string)($personality['tone'] ?? ''), 90)) ?></dd>
+            <dt>FTS5</dt>
+            <dd><?= $ftsEnabled ? '利用可能' : '利用不可（Phase 2で代替検索）' ?></dd>
+        </dl>
+    </article>
+    <article class="card">
+        <h2>Model Routing</h2>
+        <dl class="definition-list">
+            <dt>通常会話</dt>
+            <dd><?= e($chatModel['display_name'] ?? '未設定') ?></dd>
+            <dt>Model ID</dt>
+            <dd><code><?= e($chatModel['model_id'] ?? '-') ?></code></dd>
+            <dt>無料モデル</dt>
+            <dd><?= !empty($chatModel['is_free']) ? 'はい' : 'いいえ / 未設定' ?></dd>
+        </dl>
+        <a class="secondary-button" href="settings.php">モデル設定を変更</a>
+    </article>
+</section>
+
+<section class="card phase-card">
+    <h2>Phase 1 範囲</h2>
+    <p>現在は基盤、認証、OpenRouterチャット、会話履歴、人格設定、モデル設定、API使用量記録を利用できます。長期記憶、スキル、定期実行、Agent Loopは後続フェーズで有効化します。</p>
+</section>
