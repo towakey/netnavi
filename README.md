@@ -77,6 +77,16 @@ php tests/run.php
 /home/ACCOUNT/www/example.com/netnavi/    # 公開するpublicの中身
 ```
 
+この環境では `upload-to-server.sh` を使って以下へデプロイできます。
+
+```bash
+MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
+```
+
+- 非公開本体: `/home/kyosserver/netnavi`
+- 公開側: `/home/kyosserver/www/netnavi`
+- 公開URL: `https://kyosserver.sakura.ne.jp/netnavi/`
+
 手順概要:
 
 1. 非公開領域 `/home/ACCOUNT/netnavi/` にプロジェクト全体をアップロードする。

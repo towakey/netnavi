@@ -1,0 +1,28 @@
+# NETNAVI project notes
+
+## 検証
+
+- PHP構文チェック: `fd -e php . -x php -l {}`（または同等のループ）
+- テスト: `php tests/run.php`
+- ローカル確認: `php -S 127.0.0.1:8080 -t public` または XAMPP の `http://localhost/netnavi/public/`
+- 実DBは `storage/database/netnavi.sqlite` で、Git管理対象外
+
+## デプロイ（さくらサーバー）
+
+```bash
+MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
+```
+
+- 接続: `kyosserver@kyosserver.sakura.ne.jp:22`、WSL側に複製した `~/.ssh/id_ed25519`
+- 非公開本体: `/home/kyosserver/netnavi`
+- 公開側: `/home/kyosserver/www/netnavi`
+- 公開URL: `https://kyosserver.sakura.ne.jp/netnavi/`
+- `upload-to-server.sh` はLF改行必須。git-bash直のrsyncではなくWSLのrsync over SSHを使う
+- `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログはアップロードしない
+- 公開側の `bootstrap-path.php` は `/home/kyosserver/netnavi/app/bootstrap.php` を参照する
+
+## セキュリティ
+
+- OpenRouter APIキーはSettings画面から登録し、AES-256-GCMで暗号化してDBへ保存する。画面へ再表示しない
+- `storage/initial-admin-password.txt` は初回ログイン情報を含むためGit管理・公開・アップロードを禁止
+- 本番 `config/env.php` では `NETNAVI_ENV=production`、Webセットアップは `false` を維持する
