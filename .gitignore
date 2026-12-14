@@ -6,6 +6,7 @@ public/bootstrap-path.php
 
 # Runtime data
 storage/app.key
+storage/initial-admin-password.txt
 storage/database/*
 storage/backups/*
 storage/logs/*
