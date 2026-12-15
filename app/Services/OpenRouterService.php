@@ -149,6 +149,76 @@ final class OpenRouterService implements ChatModelInterface
         ];
     }
 
+    public function listModels(): array
+    {
+        $headers = ['Accept: application/json'];
+        if ($this->apiKey !== '') {
+            $headers[] = 'Authorization: Bearer ' . $this->apiKey;
+        }
+        if ($this->referer !== '') {
+            $headers[] = 'HTTP-Referer: ' . $this->referer;
+        }
+        if ($this->appName !== '') {
+            $headers[] = 'X-Title: ' . $this->appName;
+        }
+
+        $ch = curl_init($this->baseUrl . '/models');
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPGET => true,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => min(20, $this->timeoutSeconds),
+            CURLOPT_CONNECTTIMEOUT => $this->connectTimeoutSeconds,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ]);
+        $body = curl_exec($ch);
+        $curlError = curl_error($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+
+        if ($body === false) {
+            throw new OpenRouterException('OpenRouterモデル一覧への接続に失敗しました: ' . $curlError);
+        }
+        $decoded = json_decode((string)$body, true);
+        if ($status < 200 || $status >= 300 || !is_array($decoded)) {
+            throw new OpenRouterException('OpenRouterモデル一覧を取得できませんでした (HTTP ' . $status . ')。');
+        }
+
+        $models = [];
+        foreach ((array)($decoded['data'] ?? []) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $id = trim((string)($row['id'] ?? ''));
+            if ($id === '' || mb_strlen($id) > 200) {
+                continue;
+            }
+
+            $pricing = is_array($row['pricing'] ?? null) ? $row['pricing'] : [];
+            $rawInputCost = is_numeric($pricing['prompt'] ?? null) ? (float)$pricing['prompt'] : 0.0;
+            $rawOutputCost = is_numeric($pricing['completion'] ?? null) ? (float)$pricing['completion'] : 0.0;
+            $inputCost = round(max(0.0, $rawInputCost) * 1_000_000, 6);
+            $outputCost = round(max(0.0, $rawOutputCost) * 1_000_000, 6);
+            $hasDynamicCost = $rawInputCost < 0.0 || $rawOutputCost < 0.0;
+            $name = trim((string)($row['name'] ?? ''));
+
+            $models[] = [
+                'id' => $id,
+                'name' => $name !== '' ? $name : $id,
+                'description' => mb_substr(trim((string)($row['description'] ?? '')), 0, 240),
+                'context_length' => is_numeric($row['context_length'] ?? null) ? (int)$row['context_length'] : null,
+                'input_cost_per_1m' => $inputCost,
+                'output_cost_per_1m' => $outputCost,
+                'is_free' => !$hasDynamicCost && $inputCost == 0.0 && $outputCost == 0.0,
+            ];
+        }
+
+        usort($models, static fn (array $a, array $b): int => strnatcasecmp((string)$a['name'], (string)$b['name']));
+
+        return $models;
+    }
+
     private function request(string $path, array $payload): array
     {
         $this->assertConfigured();

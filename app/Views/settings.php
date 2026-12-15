@@ -71,7 +71,27 @@
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="models">
             <h2>モデル設定</h2>
-            <p class="muted">用途別にOpenRouterのモデルIDを設定します。料金単価は1MトークンあたりのUSD目安です。</p>
+            <p class="muted">用途別にOpenRouterのモデルを選択します。料金単価は1MトークンあたりのUSD目安です。選択時に表示名・単価・無料フラグを自動入力できます。変動価格モデルは単価0でも無料扱いにならないため、運用前にOpenRouter側の料金を確認してください。</p>
+            <p class="muted">
+                OpenRouterモデル一覧: <?= $availableModels === [] ? '未取得' : e(count($availableModels)) . '件' ?>
+                <a href="settings.php?refresh_models=1">最新の一覧を再取得</a>
+            </p>
+            <?php if ($modelListError): ?>
+                <p class="warning-text">OpenRouterモデル一覧を取得できませんでした。<?= $modelListStale ? 'キャッシュ済みの一覧を表示しています。' : 'Model IDは手入力できます。' ?></p>
+            <?php endif; ?>
+            <?php if ($availableModels !== []): ?>
+                <template id="model-options-template">
+                    <?php foreach ($availableModels as $availableModel): ?>
+                        <option value="<?= e($availableModel['id']) ?>"
+                                data-display-name="<?= e($availableModel['name']) ?>"
+                                data-input-cost="<?= e($availableModel['input_cost_per_1m']) ?>"
+                                data-output-cost="<?= e($availableModel['output_cost_per_1m']) ?>"
+                                data-is-free="<?= !empty($availableModel['is_free']) ? '1' : '0' ?>">
+                            <?= e(str_limit($availableModel['name'] . ' — ' . $availableModel['id'], 100)) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </template>
+            <?php endif; ?>
             <div class="model-table-wrap">
                 <table class="model-table">
                     <thead>
@@ -88,7 +108,35 @@
                         <tr>
                             <td><code><?= e($model['purpose']) ?></code></td>
                             <td><input type="text" name="models[<?= e($model['id']) ?>][display_name]" value="<?= e($model['display_name']) ?>" required></td>
-                            <td><input type="text" name="models[<?= e($model['id']) ?>][model_id]" value="<?= e($model['model_id']) ?>" required></td>
+                            <td>
+                                <?php if ($availableModels === []): ?>
+                                    <input type="text" name="models[<?= e($model['id']) ?>][model_id]" value="<?= e($model['model_id']) ?>" required>
+                                <?php else: ?>
+                                    <?php
+                                    $currentAvailableModel = null;
+                                    foreach ($availableModels as $availableModel) {
+                                        if ($availableModel['id'] === $model['model_id']) {
+                                            $currentAvailableModel = $availableModel;
+                                            break;
+                                        }
+                                    }
+                                    ?>
+                                    <select class="model-select" name="models[<?= e($model['id']) ?>][model_id]" required>
+                                        <?php if ($currentAvailableModel !== null): ?>
+                                            <option value="<?= e($currentAvailableModel['id']) ?>"
+                                                    data-display-name="<?= e($currentAvailableModel['name']) ?>"
+                                                    data-input-cost="<?= e($currentAvailableModel['input_cost_per_1m']) ?>"
+                                                    data-output-cost="<?= e($currentAvailableModel['output_cost_per_1m']) ?>"
+                                                    data-is-free="<?= !empty($currentAvailableModel['is_free']) ? '1' : '0' ?>"
+                                                    selected>
+                                                <?= e(str_limit($currentAvailableModel['name'] . ' — ' . $currentAvailableModel['id'], 100)) ?>
+                                            </option>
+                                        <?php else: ?>
+                                            <option value="<?= e($model['model_id']) ?>" data-custom="1" selected><?= e($model['model_id']) ?>（現在値）</option>
+                                        <?php endif; ?>
+                                    </select>
+                                <?php endif; ?>
+                            </td>
                             <td class="cost-inputs">
                                 <input type="number" step="0.000001" min="0" name="models[<?= e($model['id']) ?>][input_cost_per_1m]" value="<?= e($model['input_cost_per_1m']) ?>" aria-label="input cost">
                                 <input type="number" step="0.000001" min="0" name="models[<?= e($model['id']) ?>][output_cost_per_1m]" value="<?= e($model['output_cost_per_1m']) ?>" aria-label="output cost">

@@ -12,6 +12,7 @@ use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
+use App\Services\OpenRouterService;
 
 final class SettingsController
 {
@@ -53,12 +54,16 @@ final class SettingsController
         $auth = ServiceFactory::auth($this->app);
         $user = $auth->user();
 
+        $modelList = $this->availableModels();
         View::render($this->app, 'settings', [
             'title' => 'Settings',
             'user' => $user,
             'personality' => (new PersonalityRepository($this->app->db()))->active(),
             'models' => (new ModelSettingsRepository($this->app->db()))->all(),
             'openRouterStatus' => $this->openRouterStatus(),
+            'availableModels' => $modelList['models'],
+            'modelListError' => $modelList['error'],
+            'modelListStale' => $modelList['stale'],
             'passwordMinLength' => (int)$this->app->config('security.password_min_length', 12),
         ]);
     }
@@ -101,11 +106,15 @@ final class SettingsController
                     continue;
                 }
                 $row = $posted[$id];
-                if (trim((string)($row['model_id'] ?? '')) === '' || trim((string)($row['display_name'] ?? '')) === '') {
+                $modelId = trim((string)($row['model_id'] ?? ''));
+                if ($modelId === '' || trim((string)($row['display_name'] ?? '')) === '') {
                     throw new \InvalidArgumentException('モデルIDと表示名は必須です。');
                 }
+                if (mb_strlen($modelId) > 200 || preg_match('/[\s\p{C}]/u', $modelId)) {
+                    throw new \InvalidArgumentException('モデルIDの形式が不正です。');
+                }
                 $repository->update($id, [
-                    'model_id' => $row['model_id'],
+                    'model_id' => $modelId,
                     'display_name' => $row['display_name'],
                     'is_free' => isset($row['is_free']),
                     'input_cost_per_1m' => (float)($row['input_cost_per_1m'] ?? 0),
@@ -147,6 +156,51 @@ final class SettingsController
         $encrypted = ServiceFactory::secretManager($this->app)->encrypt($apiKey);
         $settings->set('openrouter_api_key_encrypted', $encrypted);
         set_flash('OpenRouter APIキーを保存しました。');
+    }
+
+    private function availableModels(): array
+    {
+        $cachePath = $this->app->root('storage/cache/openrouter-models-v2.json');
+        $cached = $this->readModelCache($cachePath);
+        $refresh = isset($_GET['refresh_models']);
+        if (!$refresh && $cached !== null && (time() - (int)$cached['fetched_at']) < 21600) {
+            return ['models' => $cached['models'], 'error' => false, 'stale' => false];
+        }
+
+        try {
+            $models = (new OpenRouterService(ServiceFactory::openRouterConfig($this->app)))->listModels();
+            file_put_contents(
+                $cachePath,
+                json_encode(['fetched_at' => time(), 'models' => $models], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                LOCK_EX
+            );
+
+            return ['models' => $models, 'error' => false, 'stale' => false];
+        } catch (\Throwable $e) {
+            $this->app->logger()->error('openrouter model list failed', ['error' => $e->getMessage()]);
+            return [
+                'models' => $cached['models'] ?? [],
+                'error' => true,
+                'stale' => $cached !== null,
+            ];
+        }
+    }
+
+    private function readModelCache(string $cachePath): ?array
+    {
+        if (!is_file($cachePath)) {
+            return null;
+        }
+
+        $decoded = json_decode((string)file_get_contents($cachePath), true);
+        if (!is_array($decoded) || !isset($decoded['fetched_at'], $decoded['models']) || !is_array($decoded['models'])) {
+            return null;
+        }
+
+        return [
+            'fetched_at' => (int)$decoded['fetched_at'],
+            'models' => $decoded['models'],
+        ];
     }
 
     private function openRouterStatus(): array

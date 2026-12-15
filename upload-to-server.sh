@@ -28,6 +28,8 @@ rsync -rt --chmod=D755,F644 --info=progress2 \
   --exclude='storage/database/migrate.lock' \
   --exclude='storage/backups/*.sqlite' \
   --exclude='storage/logs/*.log' \
+  --exclude='storage/cache/*' \
+  --exclude='storage/initial-admin-password.txt' \
   -e "$SSH_CMD" \
   "$LOCAL_SOURCE" \
   "$SSH_USER@$SSH_HOST:$REMOTE_APP/"

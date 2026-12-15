@@ -23,7 +23,8 @@ final class ConversationService
         private readonly ApiUsageRepository $usage,
         private readonly ChatModelInterface $llm,
         private readonly int $historyLimit,
-        private readonly int $maxMessageLength
+        private readonly int $maxMessageLength,
+        private readonly ?MemoryService $memoryService = null
     ) {
     }
 
@@ -83,8 +84,12 @@ final class ConversationService
         $this->conversations->touch((int)$conversation['id']);
 
         $history = $this->messages->listByConversation((int)$conversation['id'], $this->historyLimit);
+        $systemPrompt = $this->systemPrompt();
+        if ($this->memoryService !== null) {
+            $systemPrompt .= $this->memoryService->contextFor($userId, $content);
+        }
         $llmMessages = [
-            ['role' => 'system', 'content' => $this->systemPrompt()],
+            ['role' => 'system', 'content' => $systemPrompt],
         ];
         foreach ($history as $message) {
             if (!in_array($message['role'], ['user', 'assistant'], true)) {
@@ -149,6 +154,17 @@ final class ConversationService
             throw $e;
         }
 
+        $memoryStats = ['created' => 0, 'updated' => 0, 'confirmed' => 0, 'candidates' => 0, 'skipped' => true, 'error' => false];
+        if ($this->memoryService !== null) {
+            $memoryStats = $this->memoryService->extractAndStoreSafely(
+                $userId,
+                $conversationId,
+                (int)$prepared['user_message_id'],
+                (string)$prepared['input'],
+                $content
+            );
+        }
+
         return [
             'conversation_id' => $conversationId,
             'user_message_id' => $prepared['user_message_id'],
@@ -157,6 +173,7 @@ final class ConversationService
             'content' => $content,
             'model' => $actualModel,
             'usage' => $usage,
+            'memory' => $memoryStats,
         ];
     }
 

@@ -7,12 +7,14 @@ namespace App\Core;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
 use App\Repositories\LoginAttemptRepository;
+use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
+use App\Services\MemoryService;
 use App\Services\OpenRouterService;
 use App\Services\SecretManager;
 
@@ -30,16 +32,28 @@ final class ServiceFactory
 
     public static function conversationService(App $app): ConversationService
     {
+        $llm = new OpenRouterService(self::openRouterConfig($app));
+        $models = new ModelSettingsRepository($app->db());
+        $usage = new ApiUsageRepository($app->db());
+        $memoryService = new MemoryService(
+            new MemoryRepository($app->db()),
+            $models,
+            $usage,
+            $llm,
+            $app->logger()
+        );
+
         return new ConversationService(
             $app->db(),
             new ConversationRepository($app->db()),
             new MessageRepository($app->db()),
             new PersonalityRepository($app->db()),
-            new ModelSettingsRepository($app->db()),
-            new ApiUsageRepository($app->db()),
-            new OpenRouterService(self::openRouterConfig($app)),
+            $models,
+            $usage,
+            $llm,
             (int)$app->config('chat.history_limit', 30),
-            (int)$app->config('chat.max_message_length', 8000)
+            (int)$app->config('chat.max_message_length', 8000),
+            $memoryService
         );
     }
 

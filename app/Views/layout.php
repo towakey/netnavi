@@ -3,6 +3,10 @@ $title = $title ?? 'NETNAVI';
 $user = $user ?? null;
 $flash = get_flash();
 $currentPage = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+$assetVersion = max(
+    (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css'),
+    (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/js/app.js')
+);
 ?>
 <!doctype html>
 <html lang="ja">
@@ -12,8 +16,8 @@ $currentPage = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
     <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title><?= e($title) ?> | NETNAVI</title>
     <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg">
-    <link rel="stylesheet" href="assets/css/app.css">
-    <script src="assets/js/app.js" defer></script>
+    <link rel="stylesheet" href="assets/css/app.css?v=<?= e((string)$assetVersion) ?>">
+    <script src="assets/js/app.js?v=<?= e((string)$assetVersion) ?>" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -29,6 +33,7 @@ $currentPage = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
             <nav class="main-nav" aria-label="メインナビゲーション">
                 <a class="<?= $currentPage === 'index.php' ? 'active' : '' ?>" href="index.php">Dashboard</a>
                 <a class="<?= $currentPage === 'chat.php' ? 'active' : '' ?>" href="chat.php">Chat</a>
+                <a class="<?= $currentPage === 'memory.php' ? 'active' : '' ?>" href="memory.php">Memory</a>
                 <a class="<?= $currentPage === 'settings.php' ? 'active' : '' ?>" href="settings.php">Settings</a>
             </nav>
             <div class="operator-card">

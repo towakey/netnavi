@@ -18,7 +18,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - 公開側: `/home/kyosserver/www/netnavi`
 - 公開URL: `https://kyosserver.sakura.ne.jp/netnavi/`
 - `upload-to-server.sh` はLF改行必須。git-bash直のrsyncではなくWSLのrsync over SSHを使う
-- `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログはアップロードしない
+- `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログ、モデル一覧キャッシュはアップロードしない
 - 公開側の `bootstrap-path.php` は `/home/kyosserver/netnavi/app/bootstrap.php` を参照する
 
 ## セキュリティ

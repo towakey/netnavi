@@ -18,11 +18,13 @@ use App\Contracts\ChatModelInterface;
 use App\Core\Migrator;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
+use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
+use App\Services\MemoryService;
 use App\Services\SecretManager;
 
 function check(bool $condition, string $message): void
@@ -114,6 +116,97 @@ try {
     $accessDenied = true;
 }
 check($accessDenied, '他人の会話へは投稿できないこと');
+
+$memoryRepository = new MemoryRepository($pdo);
+$manualMemoryId = $memoryRepository->create(
+    $userId,
+    'preference',
+    '好きな飲み物',
+    'ユーザーはコーヒーが好き。',
+    'manual',
+    null,
+    3,
+    1.0,
+    'active'
+);
+check($manualMemoryId > 0, '手動で記憶を作成できること');
+check($memoryRepository->searchActive($userId, '私の好きな飲み物は何？') !== [], '記憶を関連検索できること');
+$memoryRepository->updateForUser($manualMemoryId, $userId, [
+    'category' => 'preference',
+    'title' => '好きな飲み物',
+    'content' => 'ユーザーはブラックコーヒーが好き。',
+    'importance' => 4,
+    'confidence' => 1.0,
+    'status' => 'active',
+]);
+check(str_contains((string)$memoryRepository->findForUser($manualMemoryId, $userId)['content'], 'ブラックコーヒー'), '記憶を編集できること');
+check((int)$pdo->query('SELECT COUNT(*) FROM memory_history')->fetchColumn() >= 2, '記憶履歴が記録されること');
+check(!$memoryRepository->deleteForUser($manualMemoryId, $otherUserId), '他人の記憶は削除できないこと');
+check($memoryRepository->findForUser($manualMemoryId, $userId) !== null, '削除拒否後も記憶が残ること');
+
+$memoryLlm = new class implements ChatModelInterface {
+    public array $captured = [];
+
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        $this->captured[] = $messages;
+        $system = (string)($messages[0]['content'] ?? '');
+        $content = 'テスト応答です。';
+        if (str_contains($system, '長期記憶抽出器')) {
+            $content = json_encode([[
+                'category' => 'preference',
+                'title' => '好きな色',
+                'content' => 'ユーザーの好きな色は青。',
+                'importance' => 4,
+                'confidence' => 0.9,
+            ]], JSON_UNESCAPED_UNICODE);
+        }
+
+        return [
+            'content' => (string)$content,
+            'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15, 'cost' => 0.000001],
+            'model' => $model,
+            'id' => 'gen-test',
+            'raw' => [],
+        ];
+    }
+
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        $result = $this->complete($messages, $model, $options);
+        $onDelta($result['content']);
+        return $result;
+    }
+};
+
+$serviceWithMemory = new ConversationService(
+    $pdo,
+    new ConversationRepository($pdo),
+    new MessageRepository($pdo),
+    new PersonalityRepository($pdo),
+    new ModelSettingsRepository($pdo),
+    new ApiUsageRepository($pdo),
+    $memoryLlm,
+    30,
+    8000,
+    new MemoryService(
+        $memoryRepository,
+        new ModelSettingsRepository($pdo),
+        new ApiUsageRepository($pdo),
+        $memoryLlm
+    )
+);
+
+$memoryResult = $serviceWithMemory->sendReply($userId, null, '私の好きな色は青です。覚えておいて。');
+check($memoryResult['memory']['created'] === 1, '会話から記憶を抽出できること');
+$extracted = $memoryRepository->findByTitle($userId, 'preference', '好きな色');
+check($extracted !== null && $extracted['status'] === 'active', '抽出記憶が有効状態で保存されること');
+
+$before = count($memoryLlm->captured);
+$serviceWithMemory->sendReply($userId, (int)$memoryResult['conversation_id'], '私の好きな色は何？');
+$chatMessages = $memoryLlm->captured[$before];
+check(str_contains((string)$chatMessages[0]['content'], 'ユーザーの好きな色は青'), '関連記憶がチャットプロンプトへ注入されること');
+check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'memory'")->fetchColumn() >= 2, '記憶抽出のAPI使用量が記録されること');
 
 $keyPath = sys_get_temp_dir() . '/netnavi-test-' . bin2hex(random_bytes(4)) . '.key';
 $secrets = new SecretManager($keyPath);

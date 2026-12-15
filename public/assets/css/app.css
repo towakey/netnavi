@@ -54,12 +54,14 @@ code {
 
 button,
 input,
-textarea {
+textarea,
+select {
     font: inherit;
 }
 
 input,
-textarea {
+textarea,
+select {
     width: 100%;
     border: 1px solid rgba(64, 220, 255, 0.24);
     border-radius: 10px;
@@ -75,7 +77,8 @@ textarea {
 }
 
 input:focus,
-textarea:focus {
+textarea:focus,
+select:focus {
     border-color: var(--cyan);
     box-shadow: 0 0 0 3px rgba(64, 220, 255, 0.12);
 }
@@ -662,8 +665,13 @@ label {
 }
 
 .model-table input[type="text"],
-.model-table input[type="number"] {
+.model-table input[type="number"],
+.model-table select {
     padding: 0.48rem 0.55rem;
+}
+
+.model-table select {
+    max-width: 330px;
 }
 
 .cost-inputs {
@@ -712,6 +720,156 @@ input[type="checkbox"] {
     color: var(--yellow);
 }
 
+.memory-create-card {
+    margin-bottom: 1rem;
+}
+
+.memory-form {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.memory-form-grid {
+    display: grid;
+    grid-template-columns: minmax(130px, 0.6fr) minmax(90px, 0.3fr) minmax(220px, 1.4fr);
+    gap: 0.8rem;
+}
+
+.memory-edit-form .memory-form-grid {
+    grid-template-columns: repeat(4, minmax(120px, 1fr));
+}
+
+.memory-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.memory-filter a {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.42rem 0.75rem;
+    color: var(--muted);
+    font-size: 0.86rem;
+    text-decoration: none;
+}
+
+.memory-filter a.active,
+.memory-filter a:hover {
+    background: rgba(64, 220, 255, 0.1);
+    color: white;
+}
+
+.memory-list {
+    display: grid;
+    gap: 0.8rem;
+}
+
+.memory-card {
+    padding: 0;
+    overflow: hidden;
+}
+
+.memory-card summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem 1.2rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.memory-card summary::-webkit-details-marker {
+    display: none;
+}
+
+.memory-card summary::after {
+    color: var(--cyan);
+    content: "+";
+    font-weight: 700;
+}
+
+.memory-card[open] summary::after {
+    content: "−";
+}
+
+.memory-title {
+    overflow-wrap: anywhere;
+    font-weight: 700;
+}
+
+.memory-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.memory-badge {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.18rem 0.48rem;
+    color: #c9e8f8;
+}
+
+.memory-badge.status-active {
+    border-color: rgba(70, 255, 176, 0.45);
+    color: var(--green);
+}
+
+.memory-badge.status-candidate {
+    border-color: rgba(255, 209, 102, 0.45);
+    color: var(--yellow);
+}
+
+.memory-badge.status-archived,
+.memory-badge.status-contradicted {
+    border-color: rgba(255, 92, 122, 0.4);
+    color: var(--red);
+}
+
+.memory-content {
+    border-top: 1px solid rgba(64, 220, 255, 0.13);
+    padding: 1rem 1.2rem 0.4rem;
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+}
+
+.memory-source {
+    margin: 0;
+    padding: 0 1.2rem 1rem;
+    font-size: 0.78rem;
+}
+
+.memory-edit-form {
+    border-top: 1px solid rgba(64, 220, 255, 0.13);
+    padding: 1rem 1.2rem 1.2rem;
+}
+
+.memory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.danger-check {
+    color: #ffc4ce;
+}
+
+.danger-button {
+    border-color: rgba(255, 92, 122, 0.45);
+    color: #ffc4ce;
+}
+
+.empty-memory {
+    text-align: center;
+}
+
 .password-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -755,7 +913,9 @@ input[type="checkbox"] {
     .stat-grid,
     .dashboard-grid,
     .settings-grid,
-    .auth-panel {
+    .auth-panel,
+    .memory-form-grid,
+    .memory-edit-form .memory-form-grid {
         grid-template-columns: 1fr;
     }
 
@@ -816,5 +976,9 @@ input[type="checkbox"] {
 
     .message {
         width: 100%;
+    }
+
+    .memory-card summary {
+        grid-template-columns: 1fr;
     }
 }
