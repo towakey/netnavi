@@ -11,12 +11,15 @@ use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
+use App\Repositories\SkillRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
 use App\Services\OpenRouterService;
 use App\Services\SecretManager;
+use App\Services\SkillLoader;
+use App\Services\SkillService;
 
 final class ServiceFactory
 {
@@ -42,6 +45,7 @@ final class ServiceFactory
             $llm,
             $app->logger()
         );
+        $skillService = self::skillService($app);
 
         return new ConversationService(
             $app->db(),
@@ -53,7 +57,17 @@ final class ServiceFactory
             $llm,
             (int)$app->config('chat.history_limit', 30),
             (int)$app->config('chat.max_message_length', 8000),
-            $memoryService
+            $memoryService,
+            $skillService
+        );
+    }
+
+    public static function skillService(App $app): SkillService
+    {
+        return new SkillService(
+            new SkillRepository($app->db()),
+            new SkillLoader(),
+            $app->root('storage/skills')
         );
     }
 

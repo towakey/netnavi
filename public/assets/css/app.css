@@ -876,6 +876,111 @@ input[type="checkbox"] {
     text-align: center;
 }
 
+.skill-actions-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+    gap: 1rem;
+    margin-bottom: 1rem;
+    align-items: start;
+}
+
+.skill-template {
+    margin: 0.7rem 0;
+    color: var(--muted);
+}
+
+.skill-template pre,
+.skill-markdown {
+    overflow: auto;
+    border: 1px solid rgba(64, 220, 255, 0.16);
+    border-radius: 10px;
+    padding: 0.85rem;
+    background: rgba(2, 10, 20, 0.62);
+    color: #d9f6ff;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.skill-markdown {
+    max-height: 360px;
+}
+
+.skill-security-note {
+    margin-top: 1rem;
+    border-top: 1px solid rgba(64, 220, 255, 0.13);
+    color: var(--muted);
+}
+
+.skill-security-note ul {
+    padding-left: 1.2rem;
+}
+
+.skill-detail {
+    border-top: 1px solid rgba(64, 220, 255, 0.13);
+    padding: 1rem 1.2rem 1.2rem;
+}
+
+.skill-detail h3 {
+    margin: 1rem 0 0.55rem;
+    color: #c7eaff;
+}
+
+.skill-meta {
+    margin-top: 0;
+}
+
+.skill-file-list,
+.skill-history {
+    margin: 0;
+    padding-left: 1.2rem;
+}
+
+.skill-file-list li,
+.skill-history li {
+    margin-bottom: 0.35rem;
+}
+
+.skill-history span {
+    margin: 0 0.4rem;
+}
+
+.permission-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.55rem;
+    margin-bottom: 0.8rem;
+}
+
+.skill-permissions,
+.skill-actions {
+    border-top: 1px solid rgba(64, 220, 255, 0.13);
+    margin-top: 1rem;
+    padding-top: 1rem;
+}
+
+.skill-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.memory-badge.status-enabled {
+    border-color: rgba(70, 255, 176, 0.45);
+    color: var(--green);
+}
+
+.memory-badge.status-installed,
+.memory-badge.status-disabled {
+    border-color: rgba(255, 209, 102, 0.45);
+    color: var(--yellow);
+}
+
+.memory-badge.status-removed {
+    border-color: rgba(255, 92, 122, 0.4);
+    color: var(--red);
+}
+
 .password-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -925,6 +1030,7 @@ input[type="checkbox"] {
     .stat-grid,
     .dashboard-grid,
     .settings-grid,
+    .skill-actions-grid,
     .auth-panel,
     .memory-form-grid,
     .memory-edit-form .memory-form-grid {

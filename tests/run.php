@@ -22,16 +22,38 @@ use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
+use App\Repositories\SkillRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
 use App\Services\SecretManager;
+use App\Services\SkillLoader;
+use App\Services\SkillService;
 
 function check(bool $condition, string $message): void
 {
     if (!$condition) {
         throw new RuntimeException('TEST FAILED: ' . $message);
     }
+}
+
+function remove_tree(string $path): void
+{
+    if (!is_dir($path)) {
+        return;
+    }
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($iterator as $file) {
+        if ($file->isDir() && !$file->isLink()) {
+            rmdir($file->getPathname());
+        } else {
+            unlink($file->getPathname());
+        }
+    }
+    rmdir($path);
 }
 
 $root = dirname(__DIR__);
@@ -207,6 +229,98 @@ $serviceWithMemory->sendReply($userId, (int)$memoryResult['conversation_id'], '�
 $chatMessages = $memoryLlm->captured[$before];
 check(str_contains((string)$chatMessages[0]['content'], 'ユーザーの好きな色は青'), '関連記憶がチャットプロンプトへ注入されること');
 check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'memory'")->fetchColumn() >= 2, '記憶抽出のAPI使用量が記録されること');
+
+$skillRoot = sys_get_temp_dir() . '/netnavi-skills-' . bin2hex(random_bytes(4));
+mkdir($skillRoot . '/travel-planner/references', 0775, true);
+$skillMarkdown = <<<'MD'
+---
+name: travel-planner
+description: 旅行予定の整理と確認項目の作成を支援する
+version: 1.0.0
+tags: [旅行, 予定]
+---
+
+# 旅行支援
+
+旅行の相談では目的地、日程、移動手段、宿泊、持ち物を確認する。
+詳細は references/guide.md を参照する。
+MD;
+file_put_contents($skillRoot . '/travel-planner/SKILL.md', $skillMarkdown);
+file_put_contents($skillRoot . '/travel-planner/references/guide.md', "持ち物チェックリストを先に確認する。");
+
+$skillRepository = new SkillRepository($pdo);
+$skillService = new SkillService($skillRepository, new SkillLoader(), $skillRoot);
+$scanResult = $skillService->scanAndRegister($userId);
+check($scanResult['registered'] === 1 && $scanResult['errors'] === [], 'ローカルスキルをスキャン登録できること');
+$skill = $skillRepository->findByName('travel-planner');
+check($skill !== null && $skill['status'] === 'installed', 'スキャンしたスキルが未有効で登録されること');
+check($skillService->contextFor('travel-plannerを使って旅行計画を整理して') === '', '未有効スキルがプロンプトへ注入されないこと');
+check(str_contains((string)$skill['manifest_json'], 'references/guide.md'), 'スキル内ファイル一覧が保存されること');
+check((int)$pdo->query("SELECT COUNT(*) FROM skill_install_history WHERE action = 'installed'")->fetchColumn() === 1, 'スキル登録履歴が記録されること');
+
+mkdir($skillRoot . '/wrong-dir', 0775, true);
+file_put_contents($skillRoot . '/wrong-dir/SKILL.md', "---\nname: mismatched-skill\ndescription: 名前不一致の確認\n---\n\n本文");
+$scanWithError = $skillService->scanAndRegister($userId);
+check(count($scanWithError['errors']) === 1 && $skillRepository->findByName('mismatched-skill') === null, 'ディレクトリ名とnameが一致しないスキルを登録しないこと');
+
+$skillService->setStatus((int)$skill['id'], 'enabled', $userId);
+check($skillRepository->find((int)$skill['id'])['status'] === 'enabled', 'スキルを有効化できること');
+$skillService->updatePermissions((int)$skill['id'], ['memory.search', 'web_search'], $userId);
+$permissions = $skillRepository->permissionsFor((int)$skill['id']);
+check($permissions['memory.search'] === true && $permissions['web_search'] === true && $permissions['file.write'] === false, 'スキル権限を保存できること');
+
+$context = $skillService->contextFor('travel-plannerを使って旅行計画を整理して');
+check(str_contains($context, '第1段階: 利用可能なスキル'), 'スキル一覧がプロンプトへ含まれること');
+check(str_contains($context, '旅行の相談では目的地'), '関連スキル本文がプロンプトへ含まれること');
+check(str_contains($context, '持ち物チェックリスト'), '参照ファイルがプロンプトへ含まれること');
+check(!str_contains($skillService->contextFor('天気について教えて'), '旅行の相談では目的地'), '無関係な会話ではスキル本文を省略すること');
+$loader = new SkillLoader();
+check($loader->readTextFile($skillRoot . '/travel-planner', '../SKILL.md') === null, 'スキル参照のパストラバーサルを拒否すること');
+$rejected = false;
+try {
+    $loader->parseMarkdown("---\nname: bad-skill\n---\n\n本文");
+} catch (InvalidArgumentException) {
+    $rejected = true;
+}
+check($rejected, 'descriptionがないSKILL.mdを拒否すること');
+
+$pasteMarkdown = <<<'MD'
+---
+name: note-taker
+description: 簡単なメモ整理を支援する
+---
+
+# メモ整理
+
+箇条書きで要点を整理する。
+MD;
+$pasteSkillId = $skillService->installMarkdown($pasteMarkdown, $userId);
+check(is_file($skillRoot . '/note-taker/SKILL.md'), '貼り付けたSKILL.mdを保存できること');
+$skillService->remove($pasteSkillId, $userId);
+check($skillRepository->find($pasteSkillId)['status'] === 'removed' && !is_dir($skillRoot . '/note-taker'), 'スキルを削除できること');
+
+$serviceWithSkills = new ConversationService(
+    $pdo,
+    new ConversationRepository($pdo),
+    new MessageRepository($pdo),
+    new PersonalityRepository($pdo),
+    new ModelSettingsRepository($pdo),
+    new ApiUsageRepository($pdo),
+    $memoryLlm,
+    30,
+    8000,
+    null,
+    $skillService
+);
+$before = count($memoryLlm->captured);
+$serviceWithSkills->sendReply($userId, null, 'travel-plannerを使って旅行計画を立てて');
+$skillMessages = $memoryLlm->captured[$before];
+check(str_contains((string)$skillMessages[0]['content'], '旅行の相談では目的地'), '有効スキルがチャットプロンプトへ注入されること');
+file_put_contents($skillRoot . '/travel-planner/SKILL.md', str_replace('version: 1.0.0', 'version: 1.0.1', $skillMarkdown));
+$skillService->scanAndRegister($userId);
+$permissionsAfterUpdate = $skillRepository->permissionsFor((int)$skill['id']);
+check($permissionsAfterUpdate['memory.search'] === false && $permissionsAfterUpdate['web_search'] === false, 'スキル更新後に権限を再確認すること');
+remove_tree($skillRoot);
 
 $keyPath = sys_get_temp_dir() . '/netnavi-test-' . bin2hex(random_bytes(4)) . '.key';
 $secrets = new SecretManager($keyPath);

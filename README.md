@@ -1,6 +1,6 @@
 # NETNAVI
 
-個人専用AIエージェント基盤です。認証、OpenRouterチャット、会話履歴、人格設定、モデル設定、API使用量記録に加え、長期記憶の抽出・検索・チャット反映・管理画面を実装しています。
+個人専用AIエージェント基盤です。認証、OpenRouterチャット、会話履歴、人格設定、モデル設定、API使用量記録に加え、長期記憶とローカルSkill Centerを実装しています。
 
 ## 動作要件
 
@@ -53,6 +53,8 @@ OpenRouter APIキー、用途別モデル、人格、口調、応答スタイル
 
 Memory画面では、会話から抽出された長期記憶の確認、手動追加、編集、ステータス変更、削除ができます。`active` の記憶だけが関連度に応じてチャットのシステムプロンプトへ注入されます。抽出には `memory` 用途のモデルが使われ、API使用量も `memory` 用途として記録されます。確度の低い抽出結果は `candidate` になり、Memory画面で有効化できます。
 
+Skill Centerでは、Agent Skills形式の `SKILL.md` を貼り付けて登録したり、`storage/skills/<skill-name>/` に配置したローカルスキルをスキャンしたりできます。スキルは有効化した場合だけチャットへ反映され、まずname/descriptionだけを一覧化し、関連度の高いスキル本文と明示参照されたテキストファイルだけを追加します。スクリプトは自動実行されません。権限設定は将来のTool実行時の許可情報として保存され、スキル更新時は無効へ戻ります。外部Marketplace検索とAI/Tool Callingによる動的選択は後続フェーズです。
+
 ## CLI
 
 ```bash
@@ -68,7 +70,7 @@ php bin/netnavi.php backup
 php tests/run.php
 ```
 
-簡易テストランナーで、マイグレーション、初期データ、会話サービス、長期記憶、API使用量記録を検証します。
+簡易テストランナーで、マイグレーション、初期データ、会話サービス、長期記憶、ローカルスキル、API使用量記録を検証します。
 
 ## 本番デプロイ（さくらレンタルサーバー）
 
@@ -88,6 +90,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - 非公開本体: `/home/kyosserver/netnavi`
 - 公開側: `/home/kyosserver/www/netnavi`
 - 公開URL: `https://kyosserver.sakura.ne.jp/netnavi/`
+- `storage/skills` はスキルデータ保全のためデプロイ対象外です。スキルは本番UIから登録するか、必要なパッケージだけを別途サーバーへ配置してスキャンしてください
 
 手順概要:
 
@@ -151,14 +154,15 @@ Windows開発環境ではCronではなく、手動実行またはタスクスケ
 - Settings画面からのOpenRouter APIキー登録・更新・削除（暗号化保存）
 - 長期記憶の抽出・重複統合・関連検索・チャット反映
 - Memory管理画面（手動追加、編集、ステータス変更、削除、履歴記録）
+- ローカルSkill Center（SKILL.md登録/スキャン、有効化、権限、履歴、チャットへの段階的反映）
 - APIトークン・推定料金・エラー記録
 - CLI、バックアップ、簡易テスト
 
 未実装（後続フェーズ）:
 
-- Skill Center / Marketplace
+- Skill Marketplace、外部スキル検索/インストール
 - スケジュール管理、Cronタスク実行、通知
-- Agent Loop / Tool Calling
+- Agent Loop / Tool Calling / AIによるスキル・Tool選択
 - MCP接続
 
 詳細な設計とフェーズ計画は `docs/DEVELOPMENT_PLAN.md` を参照してください。

@@ -18,8 +18,14 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - 公開側: `/home/kyosserver/www/netnavi`
 - 公開URL: `https://kyosserver.sakura.ne.jp/netnavi/`
 - `upload-to-server.sh` はLF改行必須。git-bash直のrsyncではなくWSLのrsync over SSHを使う
-- `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログ、モデル一覧キャッシュはアップロードしない
+- `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログ、モデル一覧キャッシュ、ローカルスキルはアップロードしない
 - 公開側の `bootstrap-path.php` は `/home/kyosserver/netnavi/app/bootstrap.php` を参照する
+
+## Skill Center
+
+- ローカルスキルは `storage/skills/<skill-name>/SKILL.md` 形式。UIから貼り付け登録またはスキャンする
+- Skill Centerの権限は将来のTool実行のためのメタデータで、現在はスクリプトや外部操作を自動実行しない
+- 有効スキルだけがチャットへ注入される。関連度判定はTool Calling実装までのローカル実装
 
 ## セキュリティ
 

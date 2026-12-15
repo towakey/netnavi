@@ -24,7 +24,8 @@ final class ConversationService
         private readonly ChatModelInterface $llm,
         private readonly int $historyLimit,
         private readonly int $maxMessageLength,
-        private readonly ?MemoryService $memoryService = null
+        private readonly ?MemoryService $memoryService = null,
+        private readonly ?SkillService $skillService = null
     ) {
     }
 
@@ -87,6 +88,9 @@ final class ConversationService
         $systemPrompt = $this->systemPrompt();
         if ($this->memoryService !== null) {
             $systemPrompt .= $this->memoryService->contextFor($userId, $content);
+        }
+        if ($this->skillService !== null) {
+            $systemPrompt .= $this->skillService->contextFor($content);
         }
         $llmMessages = [
             ['role' => 'system', 'content' => $systemPrompt],

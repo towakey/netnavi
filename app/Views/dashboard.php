@@ -58,5 +58,5 @@
 
 <section class="card phase-card">
     <h2>実装範囲</h2>
-    <p>現在は基盤、認証、OpenRouterチャット、会話履歴、人格設定、モデル設定、API使用量記録、長期記憶の抽出・検索・反映を利用できます。スキル、定期実行、Agent Loopは後続フェーズで有効化します。</p>
+    <p>現在は基盤、認証、OpenRouterチャット、会話履歴、人格設定、モデル設定、API使用量記録、長期記憶、ローカルSkill Centerを利用できます。定期実行、Agent Loop、Marketplaceは後続フェーズで有効化します。</p>
 </section>

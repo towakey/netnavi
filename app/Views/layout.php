@@ -34,6 +34,7 @@ $assetVersion = max(
                 <a class="<?= $currentPage === 'index.php' ? 'active' : '' ?>" href="index.php">Dashboard</a>
                 <a class="<?= $currentPage === 'chat.php' ? 'active' : '' ?>" href="chat.php">Chat</a>
                 <a class="<?= $currentPage === 'memory.php' ? 'active' : '' ?>" href="memory.php">Memory</a>
+                <a class="<?= $currentPage === 'skills.php' ? 'active' : '' ?>" href="skills.php">Skill Center</a>
                 <a class="<?= $currentPage === 'settings.php' ? 'active' : '' ?>" href="settings.php">Settings</a>
             </nav>
             <div class="operator-card">
