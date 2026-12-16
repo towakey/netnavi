@@ -21,11 +21,17 @@ use App\Repositories\ConversationRepository;
 use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
+use App\Repositories\NotificationRepository;
 use App\Repositories\PersonalityRepository;
+use App\Repositories\ScheduleRepository;
+use App\Repositories\ScheduledTaskRepository;
 use App\Repositories\SkillRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
+use App\Services\NotificationService;
+use App\Services\SchedulerService;
+use App\Services\ScheduleService;
 use App\Services\SecretManager;
 use App\Services\SkillLoader;
 use App\Services\SkillService;
@@ -229,6 +235,135 @@ $serviceWithMemory->sendReply($userId, (int)$memoryResult['conversation_id'], '�
 $chatMessages = $memoryLlm->captured[$before];
 check(str_contains((string)$chatMessages[0]['content'], 'ユーザーの好きな色は青'), '関連記憶がチャットプロンプトへ注入されること');
 check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'memory'")->fetchColumn() >= 2, '記憶抽出のAPI使用量が記録されること');
+
+$scheduleRepository = new ScheduleRepository($pdo);
+$scheduleService = new ScheduleService($scheduleRepository);
+$timedScheduleInput = $scheduleService->input([
+    'title' => '歯医者',
+    'description' => '定期検診',
+    'location' => '駅前クリニック',
+    'start_at' => '2030-01-16T14:30',
+    'end_at' => '2030-01-16T15:30',
+], false);
+$timedScheduleId = $scheduleRepository->create($userId, $timedScheduleInput);
+$allDayScheduleInput = $scheduleService->input([
+    'title' => '旅行',
+    'description' => '',
+    'location' => '',
+    'start_at' => '2030-01-17T00:00',
+    'end_at' => '',
+    'all_day' => '1',
+], false);
+$allDayScheduleId = $scheduleRepository->create($userId, $allDayScheduleInput);
+$scheduleRepository->create($otherUserId, $timedScheduleInput);
+check($timedScheduleId > 0 && $allDayScheduleId > 0, '予定を作成できること');
+check(count($scheduleRepository->forDate($userId, '2030-01-16')) === 1, '指定日の予定を取得できること');
+check(count($scheduleRepository->forDate($userId, '2030-01-17')) === 1, '終日予定を取得できること');
+check(count($scheduleRepository->listForUser($userId, 'upcoming', 'active', '', '2030-01-15 00:00:00')) === 2, 'ユーザー自身の今後の予定だけを取得できること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, '歯医者', '2030-01-15 00:00:00')) === 1, '予定を検索できること');
+$calendar = $scheduleService->calendarFor($userId, '2030-01');
+$calendarEventsOn16 = [];
+foreach ($calendar['weeks'] as $week) {
+    foreach ($week as $day) {
+        if ($day['date'] === '2030-01-16') {
+            $calendarEventsOn16 = $day['events'];
+        }
+    }
+}
+check(count($calendarEventsOn16) === 1 && $calendarEventsOn16[0]['title'] === '歯医者', '月間カレンダーに予定が含まれること');
+check(!$scheduleRepository->updateForUser($timedScheduleId, $otherUserId, ['status' => 'cancelled'] + $timedScheduleInput), '他人の予定は更新できないこと');
+check(!$scheduleRepository->deleteForUser($timedScheduleId, $otherUserId), '他人の予定は削除できないこと');
+check($scheduleRepository->updateForUser($timedScheduleId, $userId, ['status' => 'completed'] + $timedScheduleInput), '自分の予定を更新できること');
+check($scheduleRepository->updateForUser($timedScheduleId, $userId, ['status' => 'completed'] + $timedScheduleInput), '内容が同じ予定を保存しても成功にすること');
+check(count($scheduleRepository->listForUser($userId, 'upcoming', 'active', '', '2030-01-15 00:00:00')) === 1, '完了予定をactive一覧から外せること');
+check($scheduleRepository->deleteForUser($allDayScheduleId, $userId), '自分の予定を削除できること');
+$invalidSchedule = false;
+try {
+    $scheduleService->input(['title' => '不正', 'start_at' => '2030-01-16T15:30', 'end_at' => '2030-01-16T14:30'], false);
+} catch (InvalidArgumentException) {
+    $invalidSchedule = true;
+}
+check($invalidSchedule, '終了が開始より前の予定を拒否すること');
+$invalidSchedule = false;
+try {
+    $scheduleService->input(['title' => '不正', 'start_at' => '16/12/2026 14:30'], false);
+} catch (InvalidArgumentException) {
+    $invalidSchedule = true;
+}
+check($invalidSchedule, '不正な日時形式を拒否すること');
+
+$notificationRepository = new NotificationRepository($pdo);
+$notificationId = $notificationRepository->createWeb($userId, 'test', 'テスト通知', "1行目\n2行目", ['test' => true], 'test-dedupe', date('Y-m-d H:i:s'));
+check($notificationId !== null, 'Web通知を作成できること');
+check($notificationRepository->createWeb($userId, 'test', 'テスト通知', '重複', [], 'test-dedupe', date('Y-m-d H:i:s')) === null, 'dedupe_keyによる重複通知を防ぐこと');
+check($notificationRepository->countUnread($userId) === 1 && $notificationRepository->countUnread($otherUserId) === 0, '未読通知数をユーザー別に取得できること');
+$pdo->exec("INSERT INTO notifications (user_id, channel, notification_type, title, body, status) VALUES ({$userId}, 'web', 'pending_test', '将来通知', 'まだ送信前', 'pending')");
+check($notificationRepository->markAllRead($userId, date('Y-m-d H:i:s')) === 1, '送信済み通知だけを既読にできること');
+check($notificationRepository->countUnread($userId) === 0, '既読後は未読通知が残らないこと');
+check($pdo->query("SELECT read_at FROM notifications WHERE notification_type = 'pending_test'")->fetchColumn() === null, '未送信通知を既読にしないこと');
+
+$taskRepository = new ScheduledTaskRepository($pdo);
+$schedulerService = new SchedulerService($taskRepository, $scheduleRepository, new NotificationService($notificationRepository), $users);
+$schedulerService->ensureDefaultTasks($userId);
+$schedulerService->ensureDefaultTasks($userId);
+$defaultTasks = $taskRepository->listForUser($userId);
+check(count($defaultTasks) === 2, '予定確認の定期タスクを冪等に登録できること');
+check($pdo->query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_scheduled_tasks_singleton_type'")->fetchColumn() !== false, '予定確認タスクの重複防止indexが存在すること');
+$morningTask = null;
+$tomorrowTask = null;
+foreach ($defaultTasks as $defaultTask) {
+    if ($defaultTask['task_type'] === 'schedule_morning_digest') {
+        $morningTask = $defaultTask;
+    }
+    if ($defaultTask['task_type'] === 'schedule_tomorrow_digest') {
+        $tomorrowTask = $defaultTask;
+    }
+}
+check($morningTask !== null && $tomorrowTask !== null, '朝と翌日の予定確認タスクが存在すること');
+$pdo->prepare('UPDATE scheduled_tasks SET next_run_at = :next WHERE id = :id')->execute(['next' => '2000-01-01 00:00:00', 'id' => $morningTask['id']]);
+$today = date('Y-m-d');
+$todayActiveInput = $scheduleService->input(['title' => '今日の有効予定', 'start_at' => $today . 'T09:00', 'end_at' => ''], false);
+$scheduleRepository->create($userId, $todayActiveInput);
+$todayCompletedInput = $scheduleService->input(['title' => '今日の完了予定', 'start_at' => $today . 'T10:00', 'end_at' => ''], false);
+$todayCompletedId = $scheduleRepository->create($userId, $todayCompletedInput);
+$scheduleRepository->updateForUser($todayCompletedId, $userId, ['status' => 'completed'] + $todayCompletedInput);
+$claimedTask = $taskRepository->claimDue($schedulerService->now(), 'test-worker');
+check($claimedTask !== null && (int)$claimedTask['id'] === (int)$morningTask['id'], '期限の来たタスクを取得できること');
+check($taskRepository->claimDue($schedulerService->now(), 'other-worker') === null, '実行中タスクを二重取得しないこと');
+$claimedResult = $schedulerService->executeClaimedTask($claimedTask);
+check($claimedResult['status'] === 'success', '予定確認タスクを実行できること');
+check(str_contains((string)$claimedResult['result'], 'の予定は 1 件です') && str_contains((string)$claimedResult['result'], '今日の有効予定') && !str_contains((string)$claimedResult['result'], '今日の完了予定'), '予定確認通知にはactiveな予定だけを含めること');
+$morningAfterRun = $taskRepository->find((int)$morningTask['id']);
+check($morningAfterRun['status'] === 'pending' && $morningAfterRun['locked_by'] === null && $morningAfterRun['next_run_at'] > $schedulerService->now(), '成功した定期タスクが次回実行待ちへ戻ること');
+check((int)$morningAfterRun['attempts'] === 0, '成功後に連続試行数をリセットすること');
+check(substr((string)$morningAfterRun['next_run_at'], 0, 10) === date('Y-m-d', strtotime('+1 day')), '手動実行後も定期タスクが同日に再実行されないこと');
+check($notificationRepository->countUnread($userId) === 1, '予定確認タスクがWeb通知を作成すること');
+$unknownTaskId = $taskRepository->create($userId, '不明なタスク', 'unknown_type', [], $schedulerService->now(), null, $schedulerService->now(), 0, 1);
+$claimedUnknown = $taskRepository->claimDue($schedulerService->now(), 'test-worker');
+check($claimedUnknown !== null && (int)$claimedUnknown['id'] === $unknownTaskId, '失敗確認用タスクを取得できること');
+$failedResult = $schedulerService->executeClaimedTask($claimedUnknown);
+check($failedResult['status'] === 'failed', '未対応タスクが失敗として処理されること');
+check($taskRepository->find($unknownTaskId)['status'] === 'failed', '最大試行数に達したタスクがfailedになること');
+check((int)$pdo->query("SELECT COUNT(*) FROM task_executions WHERE status = 'failed'")->fetchColumn() === 1, '失敗実行履歴が記録されること');
+$staleRetryId = $taskRepository->create($userId, '中断タスク', 'stale_test', [], $schedulerService->now(), null, null, 0, 3);
+$staleFailedId = $taskRepository->create($userId, '中断上限タスク', 'stale_test_limit', [], $schedulerService->now(), null, null, 0, 1);
+foreach ([$staleRetryId => 1, $staleFailedId => 1] as $staleId => $attempts) {
+    $pdo->prepare("UPDATE scheduled_tasks SET status = 'running', attempts = :attempts, locked_at = '2000-01-01 00:00:00', locked_by = 'dead-worker' WHERE id = :id")
+        ->execute(['attempts' => $attempts, 'id' => $staleId]);
+    $pdo->prepare("INSERT INTO task_executions (scheduled_task_id, status, started_at) VALUES (:id, 'running', '2000-01-01 00:00:00')")
+        ->execute(['id' => $staleId]);
+}
+check($taskRepository->recoverStaleRunning('2000-01-01 00:00:01', $schedulerService->now()) === 2, '中断した実行中タスクを回収できること');
+check($taskRepository->find($staleRetryId)['status'] === 'pending', '再試行可能な中断タスクをpendingへ戻すこと');
+check($taskRepository->find($staleFailedId)['status'] === 'failed', '試行上限の中断タスクをfailedにすること');
+check((int)$pdo->query("SELECT COUNT(*) FROM task_executions WHERE status = 'running' AND scheduled_task_id IN ({$staleRetryId}, {$staleFailedId})")->fetchColumn() === 0, '中断した実行履歴を終了させること');
+$schedulerService->cancelForUser((int)$tomorrowTask['id'], $userId);
+check($taskRepository->find((int)$tomorrowTask['id'])['status'] === 'cancelled', '定期タスクを停止できること');
+$schedulerService->reactivateForUser((int)$tomorrowTask['id'], $userId);
+check($taskRepository->find((int)$tomorrowTask['id'])['status'] === 'pending', '定期タスクを再開できること');
+$schedulerService->runNowForUser((int)$tomorrowTask['id'], $userId);
+$tomorrowAfterRunNow = $taskRepository->find((int)$tomorrowTask['id']);
+check($tomorrowAfterRunNow['next_run_at'] <= $schedulerService->now(), '定期タスクを即時実行待ちにできること');
 
 $skillRoot = sys_get_temp_dir() . '/netnavi-skills-' . bin2hex(random_bytes(4));
 mkdir($skillRoot . '/travel-planner/references', 0775, true);

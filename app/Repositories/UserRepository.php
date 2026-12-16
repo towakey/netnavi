@@ -44,6 +44,12 @@ final class UserRepository
         return $user === false ? null : $user;
     }
 
+    /** @return array<int, array<string, mixed>> */
+    public function all(): array
+    {
+        return $this->pdo->query('SELECT * FROM users ORDER BY id')->fetchAll();
+    }
+
     public function count(): int
     {
         return (int)$this->pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();

@@ -7,6 +7,13 @@ $assetVersion = max(
     (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css'),
     (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/js/app.js')
 );
+$unreadNotifications = [];
+$unreadNotificationCount = 0;
+if ($user !== null) {
+    $notificationRepository = new App\Repositories\NotificationRepository($app->db());
+    $unreadNotifications = $notificationRepository->unreadForUser((int)$user['id'], 5);
+    $unreadNotificationCount = $notificationRepository->countUnread((int)$user['id']);
+}
 ?>
 <!doctype html>
 <html lang="ja">
@@ -34,9 +41,35 @@ $assetVersion = max(
                 <a class="<?= $currentPage === 'index.php' ? 'active' : '' ?>" href="index.php">Dashboard</a>
                 <a class="<?= $currentPage === 'chat.php' ? 'active' : '' ?>" href="chat.php">Chat</a>
                 <a class="<?= $currentPage === 'memory.php' ? 'active' : '' ?>" href="memory.php">Memory</a>
+                <a class="<?= $currentPage === 'schedule.php' ? 'active' : '' ?>" href="schedule.php">Schedule</a>
+                <a class="<?= $currentPage === 'tasks.php' ? 'active' : '' ?>" href="tasks.php">Tasks</a>
                 <a class="<?= $currentPage === 'skills.php' ? 'active' : '' ?>" href="skills.php">Skill Center</a>
                 <a class="<?= $currentPage === 'settings.php' ? 'active' : '' ?>" href="settings.php">Settings</a>
             </nav>
+            <details class="nav-notifications">
+                <summary>
+                    <span>通知</span>
+                    <?php if ($unreadNotificationCount > 0): ?><span class="notification-count"><?= e($unreadNotificationCount) ?></span><?php endif; ?>
+                </summary>
+                <div class="notification-list">
+                    <?php if ($unreadNotifications === []): ?>
+                        <p class="muted">未読の通知はありません。</p>
+                    <?php endif; ?>
+                    <?php foreach ($unreadNotifications as $notification): ?>
+                        <article class="notification-item">
+                            <strong><?= e($notification['title']) ?></strong>
+                            <time><?= e($notification['sent_at']) ?></time>
+                            <p><?= nl2br(e(str_limit((string)$notification['body'], 180))) ?></p>
+                        </article>
+                    <?php endforeach; ?>
+                    <?php if ($unreadNotificationCount > 0): ?>
+                        <form method="post" action="notifications.php">
+                            <?= csrf_field() ?>
+                            <button class="secondary-button" type="submit" name="action" value="mark_all_read">すべて既読</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </details>
             <div class="operator-card">
                 <span class="status-dot"></span>
                 <div>

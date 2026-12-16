@@ -27,6 +27,13 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - Skill Centerの権限は将来のTool実行のためのメタデータで、現在はスクリプトや外部操作を自動実行しない
 - 有効スキルだけがチャットへ注入される。関連度判定はTool Calling実装までのローカル実装
 
+## Schedule / Cron
+
+- Scheduleは単発予定のみ。定期予定、期限専用ジョブ、会話からの予定抽出は未実装
+- `php cron/run.php --limit=20 --worker=local` で定期タスクを手動実行できる。本番Cron設定はさくらコントロールパネル側で行う
+- Cronは `storage/cache/cron.lock` のファイルロックと `scheduled_tasks` の条件付きUPDATEで二重実行を防ぐ
+- 予定確認タスクはユーザーごとに `schedule_morning_digest`（07:30）と `schedule_tomorrow_digest`（20:00）を自動登録し、Web通知を作成する
+
 ## セキュリティ
 
 - OpenRouter APIキーはSettings画面から登録し、AES-256-GCMで暗号化してDBへ保存する。画面へ再表示しない

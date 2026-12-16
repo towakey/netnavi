@@ -10,13 +10,19 @@ use App\Repositories\LoginAttemptRepository;
 use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
+use App\Repositories\NotificationRepository;
 use App\Repositories\PersonalityRepository;
+use App\Repositories\ScheduleRepository;
+use App\Repositories\ScheduledTaskRepository;
 use App\Repositories\SkillRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
+use App\Services\NotificationService;
 use App\Services\OpenRouterService;
+use App\Services\SchedulerService;
+use App\Services\ScheduleService;
 use App\Services\SecretManager;
 use App\Services\SkillLoader;
 use App\Services\SkillService;
@@ -68,6 +74,26 @@ final class ServiceFactory
             new SkillRepository($app->db()),
             new SkillLoader(),
             $app->root('storage/skills')
+        );
+    }
+
+    public static function scheduleService(App $app): ScheduleService
+    {
+        return new ScheduleService(new ScheduleRepository($app->db()));
+    }
+
+    public static function notificationService(App $app): NotificationService
+    {
+        return new NotificationService(new NotificationRepository($app->db()));
+    }
+
+    public static function schedulerService(App $app): SchedulerService
+    {
+        return new SchedulerService(
+            new ScheduledTaskRepository($app->db()),
+            new ScheduleRepository($app->db()),
+            self::notificationService($app),
+            new UserRepository($app->db())
         );
     }
 

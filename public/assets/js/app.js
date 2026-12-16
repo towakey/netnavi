@@ -3,6 +3,7 @@
 
     setupModelSettings();
     setupChat();
+    document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
 
     function setupModelSettings() {
         const template = document.getElementById('model-options-template');

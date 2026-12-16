@@ -12,6 +12,8 @@ use App\Repositories\ConversationRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\PersonalityRepository;
+use App\Repositories\ScheduleRepository;
+use App\Repositories\ScheduledTaskRepository;
 use App\Repositories\SystemSettingRepository;
 
 final class DashboardController
@@ -31,6 +33,9 @@ final class DashboardController
         $usage = new ApiUsageRepository($this->app->db());
         $models = new ModelSettingsRepository($this->app->db());
         $personality = new PersonalityRepository($this->app->db());
+        $schedules = new ScheduleRepository($this->app->db());
+        $tasks = new ScheduledTaskRepository($this->app->db());
+        $upcomingSchedules = $schedules->listForUser((int)$user['id'], 'upcoming', 'active', '', date('Y-m-d H:i:s'));
 
         View::render($this->app, 'dashboard', [
             'title' => 'Dashboard',
@@ -41,6 +46,9 @@ final class DashboardController
             'chatModel' => $models->forPurpose('chat'),
             'personality' => $personality->active(),
             'ftsEnabled' => $this->ftsEnabled(),
+            'upcomingSchedules' => array_slice($upcomingSchedules, 0, 5),
+            'upcomingScheduleCount' => count($upcomingSchedules),
+            'tasks' => $tasks->listForUser((int)$user['id']),
         ]);
     }
 
