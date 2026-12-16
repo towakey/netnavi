@@ -26,6 +26,8 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - ローカルスキルは `storage/skills/<skill-name>/SKILL.md` 形式。UIから貼り付け登録またはスキャンする
 - Skill Centerの権限は将来のTool実行のためのメタデータで、現在はスクリプトや外部操作を自動実行しない
 - 有効スキルだけがチャットへ注入される。関連度判定はTool Calling実装までのローカル実装
+- MarketplaceはGitHubリポジトリ（既定 `anthropics/skills`、env `MARKETPLACE_REPOS`で追加）を検索し、プレビュー確認後にインストールする。`storage/skills/`はデプロイ対象外なので本番では個別にインストールが必要
+- MCPはStreamable HTTPのみ対応。ツールは`mcp_<server>_<tool>`キーで同期され常に承認必須。トークンはsystem_settingsへ暗号化保存
 
 ## Schedule / Cron
 

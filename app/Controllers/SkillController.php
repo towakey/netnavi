@@ -9,6 +9,7 @@ use App\Core\Csrf;
 use App\Core\ServiceFactory;
 use App\Core\View;
 use App\Repositories\SkillRepository;
+use App\Services\MarketplaceService;
 use App\Services\SkillService;
 
 final class SkillController
@@ -45,6 +46,7 @@ final class SkillController
                     'disable' => $this->changeStatus('disabled', $userId),
                     'permissions' => $this->updatePermissions($userId),
                     'delete' => $this->deleteSkill($userId),
+                    'marketplace_install' => $this->marketplaceInstall($userId),
                     default => throw new \InvalidArgumentException('不明なスキル操作です。'),
                 };
             } catch (\InvalidArgumentException $e) {
@@ -58,6 +60,33 @@ final class SkillController
         $status = isset($_GET['status']) ? (string)$_GET['status'] : null;
         if ($status !== null && !in_array($status, SkillRepository::STATUSES, true)) {
             $status = null;
+        }
+
+        $marketplace = ServiceFactory::marketplaceService($this->app);
+        $discoverQuery = trim((string)($_GET['q'] ?? ''));
+        $discoverResults = [];
+        $discoverErrors = [];
+        $preview = null;
+        $previewError = null;
+        $updateDiff = null;
+        $existingVersion = null;
+        if (isset($_GET['preview'], $_GET['connector'])) {
+            try {
+                $preview = $marketplace->preview((string)$_GET['connector'], (string)$_GET['preview']);
+                $existing = $repository->findByName((string)$preview['name']);
+                if ($existing !== null && $existing['status'] !== 'removed') {
+                    $installedPath = $this->app->root((string)$existing['install_path'] . '/SKILL.md');
+                    $before = is_file($installedPath) ? (string)file_get_contents($installedPath) : '';
+                    $updateDiff = simple_line_diff($before, (string)$preview['markdown']);
+                    $existingVersion = (string)($existing['version'] ?? '');
+                }
+            } catch (\Throwable $e) {
+                $previewError = $e->getMessage();
+            }
+        } elseif ($discoverQuery !== '' || isset($_GET['q'])) {
+            $search = $marketplace->search($discoverQuery);
+            $discoverResults = $search['results'];
+            $discoverErrors = $search['errors'];
         }
 
         $skills = array_filter($repository->all(true), static function (array $skill) use ($status): bool {
@@ -77,6 +106,14 @@ final class SkillController
             'activeFilter' => $status,
             'statusLabels' => self::STATUS_LABELS,
             'permissionLabels' => SkillService::PERMISSION_LABELS,
+            'discoverQuery' => $discoverQuery,
+            'discoverResults' => $discoverResults,
+            'discoverErrors' => $discoverErrors,
+            'preview' => $preview,
+            'previewError' => $previewError,
+            'connectorLabels' => $marketplace->connectorLabels(),
+            'updateDiff' => $updateDiff,
+            'existingVersion' => $existingVersion,
         ]);
     }
 
@@ -131,6 +168,23 @@ final class SkillController
         }
         ServiceFactory::skillService($this->app)->remove($this->skillId(), $userId);
         set_flash('スキルを削除しました。');
+    }
+
+    private function marketplaceInstall(int $userId): void
+    {
+        $connector = (string)($_POST['connector'] ?? '');
+        $ref = (string)($_POST['ref'] ?? '');
+        if ($connector === '' || $ref === '') {
+            throw new \InvalidArgumentException('インストール対象が不正です。');
+        }
+
+        $marketplace = ServiceFactory::marketplaceService($this->app);
+        try {
+            $marketplace->install($connector, $ref, ServiceFactory::skillService($this->app), $userId);
+        } catch (\RuntimeException $e) {
+            throw new \InvalidArgumentException('スキルをインストールできませんでした: ' . $e->getMessage());
+        }
+        set_flash('スキルをインストールしました。権限を確認して有効化してください。');
     }
 
     private function skillId(): int

@@ -8,6 +8,7 @@ use App\Repositories\AgentRunRepository;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
 use App\Repositories\LoginAttemptRepository;
+use App\Repositories\McpServerRepository;
 use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
@@ -21,6 +22,8 @@ use App\Repositories\ToolRepository;
 use App\Repositories\UserRepository;
 use App\Services\AgentService;
 use App\Services\ConversationService;
+use App\Services\MarketplaceService;
+use App\Services\McpService;
 use App\Services\MemoryService;
 use App\Services\NotificationService;
 use App\Services\OpenRouterService;
@@ -107,21 +110,44 @@ final class ServiceFactory
         );
     }
 
+    public static function marketplaceService(App $app): MarketplaceService
+    {
+        return new MarketplaceService(
+            (array)$app->config('marketplace.github_repos', ['anthropics/skills']),
+            $app->root('storage/cache/marketplace')
+        );
+    }
+
     public static function toolService(App $app): ToolService
     {
         $memories = new MemoryRepository($app->db());
         $schedules = new ScheduleRepository($app->db());
 
+        $tools = [
+            new DatetimeTool(),
+            new MemorySearchTool($memories),
+            new MemorySaveTool($memories),
+            new ScheduleSearchTool($schedules),
+            new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
+            new WebSearchTool(),
+        ];
+        foreach (self::mcpService($app)->proxies() as $proxy) {
+            $tools[] = $proxy;
+        }
+
         return new ToolService(
             new ToolRepository($app->db()),
-            [
-                new DatetimeTool(),
-                new MemorySearchTool($memories),
-                new MemorySaveTool($memories),
-                new ScheduleSearchTool($schedules),
-                new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
-                new WebSearchTool(),
-            ]
+            $tools
+        );
+    }
+
+    public static function mcpService(App $app): McpService
+    {
+        return new McpService(
+            new McpServerRepository($app->db()),
+            new ToolRepository($app->db()),
+            new SystemSettingRepository($app->db()),
+            self::secretManager($app)
         );
     }
 

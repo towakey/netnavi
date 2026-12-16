@@ -71,6 +71,68 @@ final class SkillService
         return (int)$registration['id'];
     }
 
+    /**
+     * Marketplace等から取得したパッケージをインストールする。
+     * @param array<string, string> $files スキルディレクトリ内の相対パス => 内容
+     */
+    public function installPackage(string $markdown, array $files, string $sourceType, string $sourceUrl, int $userId): int
+    {
+        if (!preg_match('/^[a-z0-9_-]{1,40}$/', $sourceType)) {
+            throw new \InvalidArgumentException('取得元種別が不正です。');
+        }
+        if (mb_strlen($sourceUrl) > 500) {
+            throw new \InvalidArgumentException('取得元URLが長すぎます。');
+        }
+
+        $parsed = $this->loader->parseMarkdown($markdown);
+        $directory = $this->packagePath($parsed['name']);
+        if (is_file($directory) || is_link($directory)) {
+            throw new \InvalidArgumentException('スキル保存先が不正です。');
+        }
+        if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+            throw new \InvalidArgumentException('スキル保存先を作成できませんでした。');
+        }
+
+        if (count($files) > 50) {
+            throw new \InvalidArgumentException('スキル内のファイル数が多すぎます。');
+        }
+        foreach ($files as $relativePath => $content) {
+            $target = $this->safePackageFilePath($directory, $relativePath);
+            if (strlen($content) > 262144) {
+                throw new \InvalidArgumentException('スキル内ファイルが大きすぎます: ' . $relativePath);
+            }
+            $parent = dirname($target);
+            if (!is_dir($parent) && !mkdir($parent, 0775, true) && !is_dir($parent)) {
+                throw new \InvalidArgumentException('スキル内ディレクトリを作成できませんでした。');
+            }
+            if (file_put_contents($target, $content, LOCK_EX) === false) {
+                throw new \InvalidArgumentException('スキル内ファイルを保存できませんでした: ' . $relativePath);
+            }
+        }
+        if (file_put_contents($directory . '/SKILL.md', $markdown, LOCK_EX) === false) {
+            throw new \InvalidArgumentException('SKILL.mdを保存できませんでした。');
+        }
+
+        $registration = $this->registerLoadedSkill($this->loader->load($directory), $userId, $sourceType, $sourceUrl);
+        return (int)$registration['id'];
+    }
+
+    /** パストラバーサルと隠しファイルを防ぎつつ、スキルディレクトリ内の絶対パスを返す。 */
+    private function safePackageFilePath(string $directory, string $relativePath): string
+    {
+        if ($relativePath === '' || str_contains($relativePath, "\0") || str_starts_with($relativePath, '/') || preg_match('/^[A-Za-z]:/', $relativePath)) {
+            throw new \InvalidArgumentException('スキル内パスが不正です。');
+        }
+        $segments = explode('/', $relativePath);
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..' || str_starts_with($segment, '.')) {
+                throw new \InvalidArgumentException('スキル内パスが不正です。');
+            }
+        }
+
+        return $directory . '/' . implode('/', $segments);
+    }
+
     public function setStatus(int $id, string $status, int $userId): void
     {
         if (!in_array($status, ['enabled', 'disabled'], true)) {
@@ -201,16 +263,19 @@ final class SkillService
         return $context;
     }
 
-    private function registerLoadedSkill(array $loaded, int $userId): array
+    private function registerLoadedSkill(array $loaded, int $userId, string $sourceType = 'local', string $sourceUrlOverride = ''): array
     {
         $manifest = $loaded['manifest'];
         $manifest['files'] = $loaded['files'];
-        $sourceUrl = $this->stringValue($manifest['source_url'] ?? $manifest['repository'] ?? $manifest['homepage'] ?? '');
+        $sourceUrl = $sourceUrlOverride !== ''
+            ? $sourceUrlOverride
+            : $this->stringValue($manifest['source_url'] ?? $manifest['repository'] ?? $manifest['homepage'] ?? '');
         $relativePath = 'storage/skills/' . $loaded['name'];
         $registration = $this->skills->upsertLocal([
             'name' => $loaded['name'],
             'description' => $loaded['description'],
             'version' => $loaded['version'],
+            'source_type' => $sourceType,
             'source_url' => $sourceUrl,
             'install_path' => $relativePath,
             'manifest' => $manifest,
@@ -235,7 +300,7 @@ final class SkillService
                 (string)$loaded['name'],
                 $registration['created'] ? 'installed' : 'updated',
                 (string)$loaded['version'],
-                'local',
+                $sourceType,
                 $sourceUrl,
                 $diff,
                 $userId

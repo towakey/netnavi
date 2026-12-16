@@ -179,12 +179,12 @@ Phase 1で必要な表に加え、後続フェーズで必要な表を初期マ�
 4. Toolはdatetime_now、memory_search/save、schedule_search/create、web_search。schedule_createとweb_searchは承認必須。
 5. スキル連携はTool Callingによる動的選択ではなく、関連スキルをプロンプトへ同梱する簡易連携。外部送信のWebhookツールや削除系ツールは未実装。
 
-### Phase 6: Marketplace / MCP
+### Phase 6: Marketplace / MCP（実装済み）
 
-1. Connectorインターフェース。
-2. GitHub等の検索・取得。
-3. スキル差分確認と更新。
-4. MCPサーバー登録、Tool一覧取得、実行ブリッジ。
+1. `MarketplaceConnectorInterface`でコネクタを分離し、`GitHubRepoConnector`を実装。リポジトリ単位でgit trees APIを1時間キャッシュし、SKILL.mdのfrontmatterから説明・バージョンを検索結果へ反映する。
+2. Skill CenterのDiscoverで検索→SKILL.md本文と同梱ファイル一覧のプレビュー→インストールの流れを実装。取得元URL・バージョン・ライセンスを履歴へ記録する。
+3. `SkillService::installPackage()`がscripts/references/assetsに加えてルート直下の参考ファイルも保存する。パストラバーサル・隠しファイルを拒否し、更新時は権限を無効へリセットする。
+4. MCPはStreamable HTTPのみ対応。`McpClient`（JSON-RPC、SSE応答対応、セッションID引き継ぎ）でinitialize/tools/list/tools/callを行い、`mcp_<server>_<tool>`キーでtool_definitionsへ同期する。MCPツールは常にapproval権限でAgentから利用できる。Bearerトークンは暗号化してsystem_settingsへ保存する。stdio/sseは未対応。
 
 ## 10. 技術的懸念
 

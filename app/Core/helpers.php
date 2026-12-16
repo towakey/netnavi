@@ -45,3 +45,61 @@ function str_limit(string $value, int $length): string
 
     return mb_substr($value, 0, $length - 1) . '…';
 }
+/** 2つのテキストの行差分を+LCSで返す。更新確認用の簡易実装。 */
+function simple_line_diff(string $before, string $after, int $maxOutput = 120): array
+{
+    $a = preg_split('/?
+/', rtrim($before, "
+")) ?: [];
+    $b = preg_split('/?
+/', rtrim($after, "
+")) ?: [];
+    if ($a === $b) {
+        return [];
+    }
+
+    $n = count($a);
+    $m = count($b);
+    // 大きすぎる場合は差分計算を諦める（メモリ保護）
+    if ($n * $m > 400000) {
+        return ['... 差分が大きすぎるため省略（本文を直接確認してください）'];
+    }
+
+    // LCSテーブル
+    $lcs = array_fill(0, $n + 1, array_fill(0, $m + 1, 0));
+    for ($i = $n - 1; $i >= 0; $i--) {
+        for ($j = $m - 1; $j >= 0; $j--) {
+            $lcs[$i][$j] = $a[$i] === $b[$j]
+                ? $lcs[$i + 1][$j + 1] + 1
+                : max($lcs[$i + 1][$j], $lcs[$i][$j + 1]);
+        }
+    }
+
+    $out = [];
+    $i = 0;
+    $j = 0;
+    while ($i < $n && $j < $m) {
+        if ($a[$i] === $b[$j]) {
+            $i++;
+            $j++;
+        } elseif ($lcs[$i + 1][$j] >= $lcs[$i][$j + 1]) {
+            $out[] = '- ' . $a[$i++];
+        } else {
+            $out[] = '+ ' . $b[$j++];
+        }
+        if (count($out) >= $maxOutput) {
+            return array_merge($out, ['... 省略']);
+        }
+    }
+    while ($i < $n && count($out) < $maxOutput) {
+        $out[] = '- ' . $a[$i++];
+    }
+    while ($j < $m && count($out) < $maxOutput) {
+        $out[] = '+ ' . $b[$j++];
+    }
+    if (count($out) >= $maxOutput) {
+        $out[] = '... 省略';
+    }
+
+    return $out;
+}

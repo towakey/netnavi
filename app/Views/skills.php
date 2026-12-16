@@ -51,6 +51,76 @@ tags: [旅行, 予定, 計画]
     </div>
 </section>
 
+<section class="card">
+    <h2>Discover（外部スキル検索）</h2>
+    <p class="muted">外部リポジトリからAgent Skillsを検索し、内容を確認してからインストールできます。インストール時にスクリプトが実行されることはありません。</p>
+    <form class="schedule-filter-bar" method="get" action="skills.php">
+        <input type="search" name="q" value="<?= e($discoverQuery) ?>" placeholder="スキルを検索（空欄で全件）">
+        <button class="secondary-button" type="submit">検索</button>
+    </form>
+    <p class="muted">検索対象: <?= e(implode('、', array_values($connectorLabels))) ?></p>
+
+    <?php foreach ($discoverErrors as $discoverError): ?>
+        <p class="flash error"><?= e($discoverError) ?></p>
+    <?php endforeach; ?>
+    <?php if ($previewError !== null): ?>
+        <p class="flash error">プレビューを取得できませんでした: <?= e($previewError) ?></p>
+    <?php endif; ?>
+
+    <?php if ($preview !== null): ?>
+        <div class="approval-card">
+            <h3>インストール前の確認: <?= e($preview['name']) ?></h3>
+            <dl class="definition-list">
+                <dt>説明</dt>
+                <dd><?= e($preview['description']) ?></dd>
+                <dt>取得元</dt>
+                <dd><a href="<?= e($preview['repo_url']) ?>" rel="noopener noreferrer"><?= e($preview['repo_url']) ?></a></dd>
+                <dt>バージョン / ライセンス</dt>
+                <dd><?= e($preview['version'] !== '' ? $preview['version'] : '不明') ?> / <?= e($preview['license'] !== '' ? $preview['license'] : '不明') ?></dd>
+                <dt>同梱ファイル</dt>
+                <dd><?= $preview['files'] === [] ? 'SKILL.mdのみ' : e(implode('、', array_slice($preview['files'], 0, 10))) ?></dd>
+            </dl>
+            <?php if ($updateDiff !== null): ?>
+                <p class="flash error">このスキルは既にインストールされています（現在: <?= e($existingVersion !== '' ? 'v' . $existingVersion : 'バージョン不明') ?>）。インストールすると上書き更新され、権限はリセットされます。</p>
+                <?php if ($updateDiff === []): ?>
+                    <p class="muted">SKILL.md本文に差分はありません。</p>
+                <?php else: ?>
+                    <h4>SKILL.md差分（- 現在 / + 新しい内容）</h4>
+                    <pre class="approval-input"><?= e(implode("\n", $updateDiff)) ?></pre>
+                <?php endif; ?>
+            <?php endif; ?>
+            <pre class="approval-input"><?= e(mb_substr($preview['markdown'], 0, 4000)) ?></pre>
+            <form method="post" action="skills.php" class="skill-actions">
+                <?= csrf_field() ?>
+                <input type="hidden" name="connector" value="<?= e($preview['connector']) ?>">
+                <input type="hidden" name="ref" value="<?= e($preview['ref']) ?>">
+                <button class="primary-button" type="submit" name="action" value="marketplace_install">この内容でインストール</button>
+                <a class="secondary-button" href="skills.php?q=<?= e($discoverQuery) ?>">戻る</a>
+            </form>
+        </div>
+    <?php elseif ($discoverResults !== []): ?>
+        <ul class="compact-list">
+            <?php foreach ($discoverResults as $result): ?>
+                <li>
+                    <span>
+                        <strong><?= e($result['name']) ?></strong>
+                        <span class="memory-badge"><?= e($result['provider']) ?></span>
+                        <?php if ($result['license'] !== ''): ?><span class="memory-badge"><?= e($result['license']) ?></span><?php endif; ?>
+                        <?php if ($result['version'] !== ''): ?><span class="memory-badge">v<?= e($result['version']) ?></span><?php endif; ?>
+                    </span>
+                    <span><?= e($result['description'] !== '' ? str_limit($result['description'], 160) : '（説明なし）') ?></span>
+                    <span>
+                        <a href="skills.php?connector=<?= e($result['connector']) ?>&preview=<?= e($result['ref']) ?>&q=<?= e($discoverQuery) ?>">内容を確認</a>
+                        / <a href="<?= e($result['repo_url']) ?>" rel="noopener noreferrer">リポジトリ</a>
+                    </span>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    <?php elseif (isset($_GET['q'])): ?>
+        <p class="muted">スキルが見つかりませんでした。</p>
+    <?php endif; ?>
+</section>
+
 <nav class="memory-filter" aria-label="スキルステータスフィルタ">
     <?php
     $total = array_sum($counts) - (int)$counts['removed'];

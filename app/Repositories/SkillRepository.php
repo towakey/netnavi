@@ -66,7 +66,7 @@ final class SkillRepository
         $fields = [
             'description' => (string)$data['description'],
             'version' => (string)($data['version'] ?? ''),
-            'source_type' => 'local',
+            'source_type' => (string)($data['source_type'] ?? 'local'),
             'source_url' => (string)($data['source_url'] ?? ''),
             'install_path' => (string)$data['install_path'],
             'manifest_json' => json_encode($data['manifest'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

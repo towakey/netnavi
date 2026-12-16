@@ -45,6 +45,7 @@ if ($user !== null) {
                 <a class="<?= $currentPage === 'agent.php' ? 'active' : '' ?>" href="agent.php">Agent</a>
                 <a class="<?= $currentPage === 'tasks.php' ? 'active' : '' ?>" href="tasks.php">Tasks</a>
                 <a class="<?= $currentPage === 'skills.php' ? 'active' : '' ?>" href="skills.php">Skill Center</a>
+                <a class="<?= $currentPage === 'mcp.php' ? 'active' : '' ?>" href="mcp.php">MCP</a>
                 <a class="<?= $currentPage === 'settings.php' ? 'active' : '' ?>" href="settings.php">Settings</a>
             </nav>
             <details class="nav-notifications">

@@ -62,4 +62,7 @@ return [
         'max_steps' => (int)$value('NETNAVI_AGENT_MAX_STEPS', 8),
         'time_budget_seconds' => (int)$value('NETNAVI_AGENT_TIME_BUDGET', 100),
     ],
+    'marketplace' => [
+        'github_repos' => array_values(array_filter(array_map('trim', explode(',', (string)$value('NETNAVI_MARKETPLACE_REPOS', 'anthropics/skills'))))),
+    ],
 ];

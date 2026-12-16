@@ -78,4 +78,45 @@ final class ToolRepository
 
         return $stmt->rowCount() > 0;
     }
+
+    public function insertMcp(array $params): void
+    {
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO tool_definitions (tool_key, name, description, input_schema_json, permission_level, implementation_type, implementation_ref, enabled)
+             VALUES (:key, :name, :description, :schema, 'approval', 'mcp', :ref, 1)"
+        );
+        $stmt->execute($params);
+    }
+
+    public function updateMcp(array $params): void
+    {
+        $stmt = $this->pdo->prepare(
+            "UPDATE tool_definitions SET name = :name, description = :description, input_schema_json = :schema, implementation_ref = :ref, permission_level = 'approval', updated_at = CURRENT_TIMESTAMP
+             WHERE tool_key = :key"
+        );
+        $stmt->execute($params);
+    }
+
+    /** 同期時に存在しなくなったMCPツール行を削除する。 */
+    public function deleteStaleMcp(int $serverId, array $seenKeys): void
+    {
+        $prefix = 'mcp_' . $serverId . '_%';
+        if ($seenKeys === []) {
+            $stmt = $this->pdo->prepare("DELETE FROM tool_definitions WHERE implementation_type = 'mcp' AND tool_key LIKE :prefix");
+            $stmt->execute(['prefix' => $prefix]);
+            return;
+        }
+
+        $placeholders = implode(',', array_fill(0, count($seenKeys), '?'));
+        $stmt = $this->pdo->prepare(
+            "DELETE FROM tool_definitions WHERE implementation_type = 'mcp' AND tool_key LIKE ? AND tool_key NOT IN ($placeholders)"
+        );
+        $stmt->execute(array_merge([$prefix], $seenKeys));
+    }
+
+    public function deleteMcpForServer(int $serverId): void
+    {
+        $stmt = $this->pdo->prepare("DELETE FROM tool_definitions WHERE implementation_type = 'mcp' AND tool_key LIKE :prefix");
+        $stmt->execute(['prefix' => 'mcp_' . $serverId . '_%']);
+    }
 }

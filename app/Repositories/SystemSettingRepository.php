@@ -30,4 +30,10 @@ final class SystemSettingRepository
         );
         $stmt->execute(['key' => $key, 'value' => $value]);
     }
+
+    public function delete(string $key): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM system_settings WHERE setting_key = :key');
+        $stmt->execute(['key' => $key]);
+    }
 }

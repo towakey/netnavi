@@ -38,6 +38,11 @@ use App\Services\ScheduleService;
 use App\Services\SecretManager;
 use App\Services\ToolService;
 use App\Services\SkillLoader;
+use App\MCP\McpClient;
+use App\Repositories\McpServerRepository;
+use App\Repositories\SystemSettingRepository;
+use App\Services\MarketplaceService;
+use App\Services\McpService;
 use App\Services\SkillService;
 use App\Tools\DatetimeTool;
 use App\Tools\MemorySaveTool;
@@ -643,5 +648,251 @@ $encrypted = $secrets->encrypt('test-secret-value');
 check($encrypted !== 'test-secret-value' && $secrets->decrypt($encrypted) === 'test-secret-value', '秘密情報を暗号化・復号できること');
 check($secrets->decrypt('v1:invalid') === null, '不正な暗号化データを復号しないこと');
 @unlink($keyPath);
+
+
+// --- Phase 6: Marketplace ---
+$githubSkillMd = <<<'MD'
+---
+name: alpha-skill
+description: Alpha skill for testing
+version: 1.2.0
+---
+
+# Alpha
+
+Test body.
+MD;
+$githubTree = [
+    'tree' => [
+        ['path' => 'README.md', 'type' => 'blob', 'mode' => '100644', 'size' => 100],
+        ['path' => 'skills/alpha-skill/SKILL.md', 'type' => 'blob', 'mode' => '100644', 'size' => strlen($githubSkillMd)],
+        ['path' => 'skills/alpha-skill/references/guide.md', 'type' => 'blob', 'mode' => '100644', 'size' => 50],
+        ['path' => 'skills/alpha-skill/scripts/run.sh', 'type' => 'blob', 'mode' => '100644', 'size' => 30],
+        ['path' => 'skills/beta-skill/SKILL.md', 'type' => 'blob', 'mode' => '100644', 'size' => 100],
+        ['path' => 'skills/evil/link.md', 'type' => 'blob', 'mode' => '120000', 'size' => 10],
+    ],
+    'truncated' => false,
+];
+$fakeGitHub = static function (string $url) use ($githubTree, $githubSkillMd): array {
+    if (str_contains($url, '/git/trees/')) {
+        return ['status' => 200, 'body' => json_encode($githubTree)];
+    }
+    if (str_contains($url, 'api.github.com/repos/')) {
+        return ['status' => 200, 'body' => json_encode(['default_branch' => 'main', 'license' => ['spdx_id' => 'MIT']])];
+    }
+    if (str_contains($url, 'raw.githubusercontent.com/')) {
+        if (str_ends_with($url, 'skills/alpha-skill/SKILL.md')) {
+            return ['status' => 200, 'body' => $githubSkillMd];
+        }
+        if (str_ends_with($url, 'skills/alpha-skill/references/guide.md')) {
+            return ['status' => 200, 'body' => "# Guide\nalpha reference"];
+        }
+        if (str_ends_with($url, 'skills/alpha-skill/scripts/run.sh')) {
+            return ['status' => 200, 'body' => "echo hi"];
+        }
+        if (str_ends_with($url, 'skills/beta-skill/SKILL.md')) {
+            return ['status' => 200, 'body' => "---\nname: beta-skill\ndescription: Beta skill\n---\n\nbeta body"];
+        }
+        return ['status' => 404, 'body' => ''];
+    }
+
+    return ['status' => 404, 'body' => '{}'];
+};
+
+$marketplaceCache = sys_get_temp_dir() . '/netnavi-mkt-' . bin2hex(random_bytes(4));
+$marketplace = new MarketplaceService(['o/r'], $marketplaceCache, ['github:o/r' => $fakeGitHub]);
+$search = $marketplace->search('alpha');
+check($search['errors'] === [] && count($search['results']) === 1, 'Marketplace検索でスキルが見つかること');
+check($search['results'][0]['name'] === 'alpha-skill' && $search['results'][0]['description'] === 'Alpha skill for testing', '検索結果に説明が含まれること');
+check($search['results'][0]['license'] === 'MIT', 'ライセンス情報が含まれること');
+$searchAll = $marketplace->search('');
+check(count($searchAll['results']) === 2, '空検索で全スキルが返ること');
+
+$preview = $marketplace->preview('github:o/r', 'o/r@skills/alpha-skill');
+check($preview['name'] === 'alpha-skill' && in_array('references/guide.md', $preview['files'], true), 'プレビューで同梱ファイルを確認できること');
+$invalidRef = false;
+try {
+    $marketplace->preview('github:o/r', 'o/r@../etc/passwd');
+} catch (InvalidArgumentException) {
+    $invalidRef = true;
+}
+check($invalidRef, 'パストラバーサルを含むrefを拒否すること');
+$invalidConnector = false;
+try {
+    $marketplace->preview('github:unknown/x', 'x');
+} catch (InvalidArgumentException) {
+    $invalidConnector = true;
+}
+check($invalidConnector, '未知のコネクタを拒否すること');
+
+$mktSkillRoot = sys_get_temp_dir() . '/netnavi-mktskill-' . bin2hex(random_bytes(4));
+mkdir($mktSkillRoot, 0775, true);
+$mktSkillService = new SkillService($skillRepository, new SkillLoader(), $mktSkillRoot);
+$mktSkillId = $marketplace->install('github:o/r', 'o/r@skills/alpha-skill', $mktSkillService, $userId);
+check(is_file($mktSkillRoot . '/alpha-skill/SKILL.md'), 'MarketplaceスキルのSKILL.mdを保存できること');
+check(is_file($mktSkillRoot . '/alpha-skill/references/guide.md'), '同梱referencesファイルを保存できること');
+check(is_file($mktSkillRoot . '/alpha-skill/scripts/run.sh'), '同梱scriptsファイルを保存できること（実行はしない）');
+$mktSkillRow = $skillRepository->find($mktSkillId);
+check($mktSkillRow['source_type'] === 'github' && str_contains((string)$mktSkillRow['source_url'], 'github.com/o/r'), '取得元が記録されること');
+check($mktSkillRow['version'] === '1.2.0', 'バージョンが記録されること');
+check(is_file($marketplaceCache . '/o_r_tree.json'), 'カタログがキャッシュされること');
+
+$evilFiles = ['../evil.md' => 'x'];
+$evilRejected = false;
+try {
+    $mktSkillService->installPackage($githubSkillMd, $evilFiles, 'github', 'https://example.com', $userId);
+} catch (InvalidArgumentException) {
+    $evilRejected = true;
+}
+check($evilRejected, 'インストール時のパストラバーサルを拒否すること');
+$hiddenRejected = false;
+try {
+    $mktSkillService->installPackage($githubSkillMd, ['.htaccess' => 'x'], 'github', 'https://example.com', $userId);
+} catch (InvalidArgumentException) {
+    $hiddenRejected = true;
+}
+check($hiddenRejected, '隠しファイルのインストールを拒否すること');
+check(!is_file($mktSkillRoot . '/.htaccess') && !is_file($mktSkillRoot . '/evil.md'), '不正ファイルが書き込まれないこと');
+$mktSkillService->installPackage($githubSkillMd, ['REFERENCE.md' => 'x'], 'github', 'https://example.com', $userId);
+check(is_file($mktSkillRoot . '/alpha-skill/REFERENCE.md'), 'ルート直下の参考ファイルを保存できること');
+
+// 更新フロー: 内容変更で権限がリセットされること
+$mktSkillService->setStatus($mktSkillId, 'enabled', $userId);
+$mktSkillService->updatePermissions($mktSkillId, ['memory.search'], $userId);
+$updatedMd = str_replace('version: 1.2.0', 'version: 1.3.0', $githubSkillMd);
+$mktSkillService->installPackage($updatedMd, [], 'github', 'https://github.com/o/r', $userId);
+$mktPermissions = $skillRepository->permissionsFor($mktSkillId);
+check($mktPermissions['memory.search'] === false, 'Marketplace更新で権限がリセットされること');
+check($skillRepository->find($mktSkillId)['version'] === '1.3.0', 'Marketplace更新でバージョンが更新されること');
+$history = $skillRepository->historyFor($mktSkillId, 5);
+check($history !== [] && $history[0]['source_type'] === 'github', 'インストール履歴に取得元が記録されること');
+remove_tree($mktSkillRoot);
+remove_tree($marketplaceCache);
+
+
+// simple_line_diff
+check(simple_line_diff('aaa
+bbb', 'aaa
+bbb') === [], '差分なしなら空配列が返ること');
+$d = simple_line_diff('aaa
+bbb
+ccc', 'aaa
+xxx
+ccc');
+check(in_array('- bbb', $d, true) && in_array('+ xxx', $d, true) && !in_array('- aaa', $d, true), '変更行のみ差分に含まれること');
+$d = simple_line_diff('aaa', 'aaa
+bbb');
+check(in_array('+ bbb', $d, true) && !in_array('- aaa', $d, true), '追加のみの差分が返ること');
+
+// --- Phase 6: MCP ---
+$mcpRequests = [];
+$mcpTransport = static function (string $url, array $headers, string $body) use (&$mcpRequests): array {
+    $mcpRequests[] = ['url' => $url, 'headers' => $headers, 'body' => json_decode($body, true)];
+    $method = $mcpRequests[count($mcpRequests) - 1]['body']['method'] ?? '';
+    $id = $mcpRequests[count($mcpRequests) - 1]['body']['id'] ?? null;
+    $responseHeaders = [];
+    if ($method === 'initialize') {
+        $responseHeaders = ['mcp-session-id' => 'sess-123'];
+        $result = ['protocolVersion' => '2024-11-05', 'serverInfo' => ['name' => 'fake-mcp', 'version' => '0.1'], 'capabilities' => []];
+    } elseif ($method === 'tools/list') {
+        $result = ['tools' => [
+            ['name' => 'echo', 'description' => 'Echo text', 'inputSchema' => ['type' => 'object', 'properties' => ['text' => ['type' => 'string']], 'required' => ['text']]],
+            ['name' => 'stale-tool', 'description' => 'Will be removed', 'inputSchema' => ['type' => 'object']],
+        ]];
+    } elseif ($method === 'tools/call') {
+        $result = ['content' => [['type' => 'text', 'text' => 'echo-result']]];
+    } else {
+        $result = [];
+    }
+    if ($id === null) {
+        return ['status' => 202, 'body' => '', 'headers' => $responseHeaders];
+    }
+
+    return ['status' => 200, 'body' => json_encode(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]), 'headers' => $responseHeaders];
+};
+
+$mcpClient = new McpClient('https://mcp.example.com/mcp', 'token-abc', $mcpTransport);
+$mcpRequests = [];
+$mcpClient->initialize();
+$clientTools = $mcpClient->listTools();
+check(count($clientTools) === 2 && $clientTools[0]['name'] === 'echo', 'MCP tools/listを取得できること');
+check(($mcpRequests[2]['headers']['Mcp-Session-Id'] ?? null) === 'sess-123', 'MCPセッションIDを引き継ぐこと');
+check(($mcpRequests[0]['headers']['Authorization'] ?? null) === 'Bearer token-abc', 'Bearer認証ヘッダを送信すること');
+$callResult = $mcpClient->callTool('echo', ['text' => 'hi']);
+check(is_array($callResult['content'] ?? null), 'MCP tools/callを実行できること');
+check(($mcpRequests[3]['body']['params']['name'] ?? null) === 'echo', 'tools/callのパラメータが正しいこと');
+$badClient = false;
+try {
+    new McpClient('ftp://example.com');
+} catch (InvalidArgumentException) {
+    $badClient = true;
+}
+check($badClient, 'http(s)以外のエンドポイントを拒否すること');
+
+// SSE応答の解釈
+$sseTransport = static function (string $url, array $headers, string $body): array {
+    $decoded = json_decode($body, true);
+    $id = $decoded['id'] ?? 1;
+    $sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":{$id},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"sse-ok\"}]}}\n\n";
+
+    return ['status' => 200, 'body' => $sse, 'headers' => []];
+};
+$sseClient = new McpClient('https://mcp.example.com/mcp', null, $sseTransport);
+$sseResult = $sseClient->callTool('echo', []);
+check(($sseResult['content'][0]['text'] ?? null) === 'sse-ok', 'SSE形式の応答を解釈できること');
+
+// McpService
+$mcpServers = new McpServerRepository($pdo);
+$systemSettings = new SystemSettingRepository($pdo);
+$mcpKeyPath = sys_get_temp_dir() . '/netnavi-mcp-' . bin2hex(random_bytes(4)) . '.key';
+$mcpSecrets = new SecretManager($mcpKeyPath);
+$mcpFactory = static function (array $server, ?string $token) use (&$mcpTransport): McpClient {
+    return new McpClient((string)$server['endpoint'], $token, $mcpTransport);
+};
+$mcpService = new McpService($mcpServers, $toolRepository, $systemSettings, $mcpSecrets, $mcpFactory);
+$mcpServerId = $mcpService->register('test-mcp', 'https://mcp.example.com/mcp', 'bearer', 'secret-token');
+check($mcpServerId > 0, 'MCPサーバーを登録できること');
+$mcpServerRow = $mcpServers->find($mcpServerId);
+check(str_contains((string)$mcpServerRow['auth_secret_ref'], 'mcp_token_'), 'トークン参照が記録されること');
+$storedToken = $systemSettings->get((string)$mcpServerRow['auth_secret_ref'], '');
+check($storedToken !== '' && $storedToken !== 'secret-token', 'トークンが暗号化して保存されること');
+$duplicateServer = false;
+try {
+    $mcpService->register('test-mcp', 'https://mcp.example.com/mcp', 'none', '');
+} catch (InvalidArgumentException) {
+    $duplicateServer = true;
+}
+check($duplicateServer, '同名サーバーの重複登録を拒否すること');
+
+$mcpRequests = [];
+$syncResult = $mcpService->testAndSync($mcpServerId);
+check($syncResult['tools'] === 2 && count($syncResult['synced']) === 2, 'MCPツールを同期できること');
+check($mcpServers->find($mcpServerId)['status'] === 'connected', '接続成功でステータスがconnectedになること');
+$echoKey = McpService::toolKey($mcpServerId, 'echo');
+$mcpToolRow = $toolRepository->findByKey($echoKey);
+check($mcpToolRow !== null && $mcpToolRow['implementation_type'] === 'mcp' && $mcpToolRow['permission_level'] === 'approval', 'MCPツールがapproval権限で登録されること');
+check(($mcpRequests[0]['headers']['Authorization'] ?? null) === 'Bearer secret-token', '保存したトークンで接続すること');
+
+// stale removal: tools/listが減った場合に行が削除されること
+$staleKey = McpService::toolKey($mcpServerId, 'stale-tool');
+check($toolRepository->findByKey($staleKey) !== null, 'staleツールが同期で登録されること');
+$toolRepository->deleteStaleMcp($mcpServerId, [$echoKey]);
+check($toolRepository->findByKey($staleKey) === null && $toolRepository->findByKey($echoKey) !== null, '古いMCPツール行が削除されること');
+
+// proxies: 有効化したサーバーのみ
+check($mcpService->proxies() === [], '無効サーバーのプロキシは生成されないこと');
+$mcpService->setEnabled($mcpServerId, true);
+$proxies = $mcpService->proxies();
+check(count($proxies) === 1 && $proxies[0]->key() === $echoKey, '有効サーバーのプロキシが生成されること');
+check($proxies[0]->permissionLevel() === 'approval', 'MCPプロキシが承認必須であること');
+$proxyResult = $proxies[0]->execute(['text' => 'hi'], $userId);
+check(($proxyResult['text'] ?? null) === 'echo-result', 'MCPプロキシ経由でツールを実行できること');
+
+// 削除でトークンとツール行が消えること
+$mcpService->deleteServer($mcpServerId);
+check($mcpServers->find($mcpServerId) === null, 'MCPサーバーを削除できること');
+check($toolRepository->findByKey($echoKey) === null, '関連ツール行が削除されること');
+check($systemSettings->get('mcp_token_' . $mcpServerId, '') === '', 'トークンが削除されること');
+@unlink($mcpKeyPath);
 
 echo "All tests passed.\n";
