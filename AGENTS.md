@@ -34,6 +34,13 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - Cronは `storage/cache/cron.lock` のファイルロックと `scheduled_tasks` の条件付きUPDATEで二重実行を防ぐ
 - 予定確認タスクはユーザーごとに `schedule_morning_digest`（07:30）と `schedule_tomorrow_digest`（20:00）を自動登録し、Web通知を作成する
 
+## Agent / Tool
+
+- Agent実行は `agent_runs`/`agent_run_steps` に記録され、承認必須ツール（schedule_create, web_search）は `waiting_approval` で停止し、承認後にのみ実行される
+- LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。複数tool_callで承認が挟まると後続は破棄される（LLMが再要求する前提）
+- 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
+- ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する
+
 ## セキュリティ
 
 - OpenRouter APIキーはSettings画面から登録し、AES-256-GCMで暗号化してDBへ保存する。画面へ再表示しない

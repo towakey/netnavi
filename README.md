@@ -57,6 +57,8 @@ Skill Centerでは、Agent Skills形式の `SKILL.md` を貼り付けて登録�
 
 Schedule画面では単発予定の登録、編集、削除、状態変更、検索、月間カレンダー表示ができます。Tasks画面には「今日の予定確認」（07:30）と「明日の予定確認」（20:00）の定期タスクが自動登録され、Cron実行時にWeb通知を作成します。通知はサイドバーで確認でき、既読にできます。定期予定、期限専用ジョブ、会話からの予定抽出、メール/Webhook通知はまだ未実装です。
 
+Agent画面では自然言語の依頼をLLMが分析し、Tool Callingで複数ステップの作業を実行します。利用できるツールは現在日時取得、記憶検索/保存、予定検索/登録、Web検索です。予定登録とWeb検索は承認必須で、実行前に入力内容を確認して承認/拒否できます。実行は最大8ステップ・100秒で打ち切られ、全ステップが履歴に記録されます。ツールはTool Managerで個別に有効/無効を切り替えられます。分析用モデル（Settingsのanalysis）が使われます。
+
 ## CLI
 
 ```bash
@@ -170,6 +172,7 @@ php cron/run.php --limit=20 --worker=local
 - 単発予定のCRUD、検索、月間カレンダー、Dashboard反映
 - Web通知、通知dedupe、未読/既読管理
 - Cronタスク実行基盤、排他制御、再試行、中断タスク回収、今日/明日の予定確認通知
+- Agent Engine（Tool Calling、複数ステップ実行、承認フロー、実行履歴）とTool Manager（datetime/memory/schedule/web検索ツール、有効化管理）
 - APIトークン・推定料金・エラー記録
 - CLI、バックアップ、簡易テスト
 
@@ -178,7 +181,7 @@ php cron/run.php --limit=20 --worker=local
 - Skill Marketplace、外部スキル検索/インストール
 - 定期予定、期限専用ジョブ、会話からの予定登録候補抽出
 - メール/Webhook通知、記憶整理ジョブ
-- Agent Loop / Tool Calling / AIによるスキル・Tool選択
+- AIによるスキルの自動選択（現在は関連スキルをプロンプトへ同梱する簡易連携）
 - MCP接続
 
 詳細な設計とフェーズ計画は `docs/DEVELOPMENT_PLAN.md` を参照してください。

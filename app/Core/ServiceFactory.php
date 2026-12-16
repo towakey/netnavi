@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Repositories\AgentRunRepository;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
 use App\Repositories\LoginAttemptRepository;
@@ -16,7 +17,9 @@ use App\Repositories\ScheduleRepository;
 use App\Repositories\ScheduledTaskRepository;
 use App\Repositories\SkillRepository;
 use App\Repositories\SystemSettingRepository;
+use App\Repositories\ToolRepository;
 use App\Repositories\UserRepository;
+use App\Services\AgentService;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
 use App\Services\NotificationService;
@@ -26,6 +29,13 @@ use App\Services\ScheduleService;
 use App\Services\SecretManager;
 use App\Services\SkillLoader;
 use App\Services\SkillService;
+use App\Services\ToolService;
+use App\Tools\DatetimeTool;
+use App\Tools\MemorySaveTool;
+use App\Tools\MemorySearchTool;
+use App\Tools\ScheduleCreateTool;
+use App\Tools\ScheduleSearchTool;
+use App\Tools\WebSearchTool;
 
 final class ServiceFactory
 {
@@ -94,6 +104,51 @@ final class ServiceFactory
             new ScheduleRepository($app->db()),
             self::notificationService($app),
             new UserRepository($app->db())
+        );
+    }
+
+    public static function toolService(App $app): ToolService
+    {
+        $memories = new MemoryRepository($app->db());
+        $schedules = new ScheduleRepository($app->db());
+
+        return new ToolService(
+            new ToolRepository($app->db()),
+            [
+                new DatetimeTool(),
+                new MemorySearchTool($memories),
+                new MemorySaveTool($memories),
+                new ScheduleSearchTool($schedules),
+                new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
+                new WebSearchTool(),
+            ]
+        );
+    }
+
+    public static function agentService(App $app): AgentService
+    {
+        $llm = new OpenRouterService(self::openRouterConfig($app));
+        $models = new ModelSettingsRepository($app->db());
+        $usage = new ApiUsageRepository($app->db());
+        $memoryService = new MemoryService(
+            new MemoryRepository($app->db()),
+            $models,
+            $usage,
+            $llm,
+            $app->logger()
+        );
+
+        return new AgentService(
+            new AgentRunRepository($app->db()),
+            self::toolService($app),
+            $models,
+            $usage,
+            $llm,
+            new PersonalityRepository($app->db()),
+            $memoryService,
+            self::skillService($app),
+            (int)$app->config('agent.max_steps', 8),
+            (int)$app->config('agent.time_budget_seconds', 100)
         );
     }
 

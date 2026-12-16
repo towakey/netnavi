@@ -25,16 +25,26 @@ use App\Repositories\NotificationRepository;
 use App\Repositories\PersonalityRepository;
 use App\Repositories\ScheduleRepository;
 use App\Repositories\ScheduledTaskRepository;
+use App\Repositories\AgentRunRepository;
 use App\Repositories\SkillRepository;
+use App\Repositories\ToolRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
 use App\Services\NotificationService;
 use App\Services\SchedulerService;
+use App\Services\AgentService;
 use App\Services\ScheduleService;
 use App\Services\SecretManager;
+use App\Services\ToolService;
 use App\Services\SkillLoader;
 use App\Services\SkillService;
+use App\Tools\DatetimeTool;
+use App\Tools\MemorySaveTool;
+use App\Tools\MemorySearchTool;
+use App\Tools\ScheduleCreateTool;
+use App\Tools\ScheduleSearchTool;
+use App\Tools\WebSearchTool;
 
 function check(bool $condition, string $message): void
 {
@@ -364,6 +374,176 @@ check($taskRepository->find((int)$tomorrowTask['id'])['status'] === 'pending', '
 $schedulerService->runNowForUser((int)$tomorrowTask['id'], $userId);
 $tomorrowAfterRunNow = $taskRepository->find((int)$tomorrowTask['id']);
 check($tomorrowAfterRunNow['next_run_at'] <= $schedulerService->now(), '定期タスクを即時実行待ちにできること');
+
+
+// --- Phase 5: Tool Manager / Agent Engine ---
+$toolRepository = new ToolRepository($pdo);
+$toolService = new ToolService($toolRepository, [
+    new DatetimeTool(),
+    new MemorySearchTool($memoryRepository),
+    new MemorySaveTool($memoryRepository),
+    new ScheduleSearchTool($scheduleRepository),
+    new ScheduleCreateTool($scheduleRepository, $scheduleService),
+    new WebSearchTool(),
+]);
+$toolService->sync();
+$toolService->sync();
+check(count($toolRepository->all()) === 6, 'ツール定義が冪等に同期されること');
+check(isset($toolService->enabledTools()['datetime_now']), 'ツールがデフォルトで有効なこと');
+$openAiTools = $toolService->openAiTools();
+check($openAiTools[0]['type'] === 'function' && isset($openAiTools[0]['function']['parameters']), 'OpenAI互換のツール定義を生成できること');
+check($toolService->requiresApproval('schedule_create') === true && $toolService->requiresApproval('datetime_now') === false, 'ツールの権限レベルが判定できること');
+
+$datetimeResult = $toolService->execute('datetime_now', [], $userId);
+check(isset($datetimeResult['datetime'], $datetimeResult['weekday']), 'datetime_nowを実行できること');
+$invalidTool = false;
+try {
+    $toolService->execute('memory_search', [], $userId);
+} catch (InvalidArgumentException) {
+    $invalidTool = true;
+}
+check($invalidTool, '必須入力のないツール実行を拒否すること');
+$invalidTool = false;
+try {
+    $toolService->execute('memory_search', ['query' => 'x', 'unknown_key' => 'y'], $userId);
+} catch (InvalidArgumentException) {
+    $invalidTool = true;
+}
+check($invalidTool, '未知の入力キーを拒否すること');
+
+$saveResult = $toolService->execute('memory_save', ['category' => 'preference', 'title' => 'Agent経路の好み', 'content' => 'コーヒーは浅煎りが好き'], $userId);
+check($saveResult['action'] === 'created', 'memory_saveで記憶を作成できること');
+$saveResult2 = $toolService->execute('memory_save', ['category' => 'preference', 'title' => 'Agent経路の好み', 'content' => 'コーヒーは浅煎り、紅茶も好き'], $userId);
+check($saveResult2['action'] === 'updated', '同名記憶を統合更新できること');
+$searchResult = $toolService->execute('memory_search', ['query' => '浅煎り'], $userId);
+check($searchResult['count'] >= 1, 'memory_searchで保存した記憶を検索できること');
+
+$scriptedLlm = new class implements ChatModelInterface {
+    public array $responses = [];
+    public array $captured = [];
+
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        $this->captured[] = ['messages' => $messages, 'options' => $options];
+        $next = array_shift($this->responses) ?? ['content' => '完了しました。', 'tool_calls' => []];
+        $message = ['role' => 'assistant', 'content' => $next['content'] ?? ''];
+        if (!empty($next['tool_calls'])) {
+            $message['tool_calls'] = $next['tool_calls'];
+        }
+
+        return [
+            'content' => $next['content'] ?? '',
+            'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15, 'cost' => 0.0],
+            'model' => $model,
+            'id' => 'gen-agent-test',
+            'raw' => ['choices' => [['message' => $message]]],
+        ];
+    }
+
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        return $this->complete($messages, $model, $options);
+    }
+};
+
+$agentRuns = new AgentRunRepository($pdo);
+$modelsRepository = new ModelSettingsRepository($pdo);
+$apiUsage = new ApiUsageRepository($pdo);
+$personalities = new PersonalityRepository($pdo);
+
+function agentToolCall(string $key, array $arguments): array
+{
+    return [['id' => 'tc_' . $key, 'type' => 'function', 'function' => ['name' => $key, 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE)]]];
+}
+
+$agent = new AgentService(
+    $agentRuns,
+    $toolService,
+    $modelsRepository,
+    $apiUsage,
+    $scriptedLlm,
+    $personalities,
+    null,
+    null,
+    8,
+    100
+);
+
+// 承認フロー: safe -> approval -> approve -> complete
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('datetime_now', [])],
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => 'Agent登録テスト', 'start_at' => '2030-05-01T10:00', 'end_at' => '2030-05-01T11:00'])],
+    ['content' => '予定を登録しました。', 'tool_calls' => []],
+];
+$run = $agent->start($userId, '明日の予定を登録して');
+check($run['status'] === 'waiting_approval', '承認必須ツールで実行が承認待ちになること');
+$pendingStep = $agentRuns->pendingApprovalStep((int)$run['id']);
+check($pendingStep !== null && $pendingStep['tool_id'] === 'schedule_create', '承認待ちステップが記録されること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'Agent登録テスト', '2000-01-01 00:00:00')) === 0, '承認前には予定が作成されないこと');
+$run = $agent->resume((int)$run['id'], $userId, true);
+check($run['status'] === 'completed', '承認後に実行が完了すること');
+check(str_contains((string)$run['result'], '予定を登録'), '最終結果が保存されること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'Agent登録テスト', '2000-01-01 00:00:00')) === 1, '承認後に予定が作成されること');
+$steps = $agentRuns->stepsForRun((int)$run['id']);
+check(count($steps) === 2, 'ツール呼び出しがステップ記録されること');
+check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'agent'")->fetchColumn() >= 3, 'Agent実行のAPI使用量が記録されること');
+$capturedFirst = $scriptedLlm->captured[0]['options'] ?? [];
+check(isset($capturedFirst['tools']) && isset($capturedFirst['tool_choice']), 'LLMへツール定義が渡されること');
+$lastMessages = end($scriptedLlm->captured)['messages'];
+$toolMessages = array_values(array_filter($lastMessages, static fn ($m) => ($m['role'] ?? '') === 'tool'));
+check(count($toolMessages) === 2, 'ツール結果がメッセージへ再構築されること');
+
+// 拒否フロー: 予定は作成されず完了する
+$scriptedLlm->captured = [];
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => '拒否テスト予定', 'start_at' => '2030-05-02T10:00'])],
+    ['content' => '登録をやめました。', 'tool_calls' => []],
+];
+$run = $agent->start($userId, '予定を登録して');
+check($run['status'] === 'waiting_approval', '2回目の実行も承認待ちになること');
+$run = $agent->resume((int)$run['id'], $userId, false);
+check($run['status'] === 'completed', '拒否後も実行が完了できること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, '拒否テスト予定', '2000-01-01 00:00:00')) === 0, '拒否した予定は作成されないこと');
+$rejectSteps = $agentRuns->stepsForRun((int)$run['id']);
+check($rejectSteps[0]['status'] === 'skipped', '拒否したステップがskippedになること');
+
+// 最大ステップ数: 常にツール呼び出しを返すと失敗する
+$scriptedLlmAlwaysTool = new class implements ChatModelInterface {
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        $message = ['role' => 'assistant', 'content' => '', 'tool_calls' => agentToolCall('datetime_now', [])];
+        return ['content' => '', 'usage' => [], 'model' => $model, 'id' => 'x', 'raw' => ['choices' => [['message' => $message]]]];
+    }
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        return $this->complete($messages, $model, $options);
+    }
+};
+$loopAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlmAlwaysTool, $personalities, null, null, 3, 100);
+$run = $loopAgent->start($userId, '無限ループテスト');
+check($run['status'] === 'failed' && str_contains((string)$run['error_message'], '最大ステップ数'), '最大ステップ数で実行が中断されること');
+
+// 無効化ツール: 実行せずエラー結果を返す
+$datetimeRow = $toolRepository->findByKey('datetime_now');
+$toolRepository->setEnabled((int)$datetimeRow['id'], false);
+check(!$toolService->has('datetime_now'), '無効化したツールが利用不可になること');
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('datetime_now', [])],
+    ['content' => 'ツールが使えませんでした。', 'tool_calls' => []],
+];
+$run = $agent->start($userId, '現在時刻を教えて');
+check($run['status'] === 'completed', '無効ツールでも実行が完了できること');
+$disabledSteps = $agentRuns->stepsForRun((int)$run['id']);
+check($disabledSteps[0]['status'] === 'failed', '無効ツールのステップが失敗として記録されること');
+$toolRepository->setEnabled((int)$datetimeRow['id'], true);
+
+$invalidObjective = false;
+try {
+    $agent->start($userId, '');
+} catch (InvalidArgumentException) {
+    $invalidObjective = true;
+}
+check($invalidObjective, '空の依頼を拒否すること');
 
 $skillRoot = sys_get_temp_dir() . '/netnavi-skills-' . bin2hex(random_bytes(4));
 mkdir($skillRoot . '/travel-planner/references', 0775, true);

@@ -58,4 +58,8 @@ return [
         'history_limit' => 30,
         'max_message_length' => 8000,
     ],
+    'agent' => [
+        'max_steps' => (int)$value('NETNAVI_AGENT_MAX_STEPS', 8),
+        'time_budget_seconds' => (int)$value('NETNAVI_AGENT_TIME_BUDGET', 100),
+    ],
 ];

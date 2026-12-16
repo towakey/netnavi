@@ -171,12 +171,13 @@ Phase 1で必要な表に加え、後続フェーズで必要な表を初期マ�
 4. 朝の予定確認（07:30）と翌日の予定確認（20:00）を実装済み。
 5. 定期予定、期限専用ジョブ、会話からの予定登録候補抽出、メール/Webhook通知、記憶整理ジョブは後続課題。
 
-### Phase 5: Agent Engine / Tool Manager
+### Phase 5: Agent Engine / Tool Manager（実装済み）
 
-1. OpenRouter Tool Calling。
-2. `agent_runs`と`agent_run_steps`を使った状態管理。
-3. 最大ステップ、タイムアウト、承認待ち。
-4. 安全な内部Toolから順次追加。
+1. OpenRouter Tool Calling（`tools`/`tool_choice`パラメータ、実行結果の`tool`ロール再構築）を実装済み。
+2. `agent_runs`と`agent_run_steps`を使った状態管理を実装済み。tool_callは`call_<step_id>`へ正規化して再構築する。
+3. 最大8ステップ・100秒の時間予算・承認待ち（waiting_approval）を実装済み。
+4. Toolはdatetime_now、memory_search/save、schedule_search/create、web_search。schedule_createとweb_searchは承認必須。
+5. スキル連携はTool Callingによる動的選択ではなく、関連スキルをプロンプトへ同梱する簡易連携。外部送信のWebhookツールや削除系ツールは未実装。
 
 ### Phase 6: Marketplace / MCP
 

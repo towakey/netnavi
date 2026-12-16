@@ -1418,3 +1418,39 @@ input[type="checkbox"] {
         grid-template-columns: 1fr;
     }
 }
+
+.approval-card {
+    border: 1px solid rgba(255, 209, 102, 0.45);
+    border-radius: 12px;
+    margin: 1rem 0;
+    padding: 1rem;
+    background: rgba(255, 209, 102, 0.07);
+}
+
+.approval-input {
+    overflow-x: auto;
+    border-radius: 8px;
+    padding: 0.6rem;
+    background: rgba(3, 12, 24, 0.6);
+    color: #c7eaff;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.agent-result {
+    border: 1px solid rgba(70, 255, 176, 0.35);
+    border-radius: 12px;
+    margin: 1rem 0;
+    padding: 1rem;
+    background: rgba(70, 255, 176, 0.06);
+}
+
+.agent-result.error {
+    border-color: rgba(255, 92, 122, 0.4);
+    background: rgba(255, 92, 122, 0.06);
+}
+
+.full-span {
+    grid-column: 1 / -1;
+}
