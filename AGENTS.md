@@ -38,10 +38,14 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 
 ## Agent / Tool
 
-- Agent実行は `agent_runs`/`agent_run_steps` に記録され、承認必須ツール（schedule_create, web_search）は `waiting_approval` で停止し、承認後にのみ実行される
-- LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。複数tool_callで承認が挟まると後続は破棄される（LLMが再要求する前提）
+- 通常チャットとAgentは共通のTool実行基盤（AgentService/ToolService）を使う。チャットは `trigger_type='chat'` + `conversation_id` 紐付けのagent_runとして実行される
+- チャットのストリーミングはndjsonイベント（tool_start/tool_end/approval_wait/delta/done/error）。ツールループは非ストリームで実行し、最終回答は分割deltaで送出する
+- チャットの承認は chat.php のカードUIから `api/chat_resume.php` へ。承認待ち中は新規送信を拒否し、リロード時はサーバー側レンダリングでカードを復元する
+- 承認は条件付きUPDATEで原子的に取得してから実行する（二重承認・二重実行防止）。`approval_expires_at` を過ぎた承認待ちは失効
+- LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。空のargumentsは `[]` ではなく `{}` として送る（厳格なプロバイダ対策）
 - 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
 - ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する
+- Web検索はDuckDuckGo lite → Bingのフォールバックチェーン。無料HTML検索なのでエンジン側の構造変更・IPブロックで壊れ得る。モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
 
 ## セキュリティ
 

@@ -202,6 +202,9 @@ final class OpenRouterService implements ChatModelInterface
             $outputCost = round(max(0.0, $rawOutputCost) * 1_000_000, 6);
             $hasDynamicCost = $rawInputCost < 0.0 || $rawOutputCost < 0.0;
             $name = trim((string)($row['name'] ?? ''));
+            $supportedParams = is_array($row['supported_parameters'] ?? null) ? $row['supported_parameters'] : null;
+            // supported_parametersが無いモデルは対応状況不明(null)として扱い、根拠なく決めつけない。
+            $supportsTools = $supportedParams === null ? null : in_array('tools', $supportedParams, true);
 
             $models[] = [
                 'id' => $id,
@@ -211,6 +214,7 @@ final class OpenRouterService implements ChatModelInterface
                 'input_cost_per_1m' => $inputCost,
                 'output_cost_per_1m' => $outputCost,
                 'is_free' => !$hasDynamicCost && $inputCost == 0.0 && $outputCost == 0.0,
+                'supports_tools' => $supportsTools,
             ];
         }
 

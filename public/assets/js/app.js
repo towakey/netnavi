@@ -19,7 +19,27 @@
                 select.value = currentValue;
             }
 
+            const updateBadge = () => {
+                const badge = select.closest('td')?.querySelector('[data-tool-badge]');
+                const option = select.selectedOptions[0];
+                if (!badge) {
+                    return;
+                }
+                if (option && option.dataset.supportsTools === '1') {
+                    badge.textContent = 'ツール対応';
+                    badge.className = 'tool-support-badge supported';
+                } else if (option && option.dataset.supportsTools === '0') {
+                    badge.textContent = 'ツール非対応（通常応答のみ）';
+                    badge.className = 'tool-support-badge unsupported';
+                } else {
+                    badge.textContent = '';
+                    badge.className = 'tool-support-badge';
+                }
+            };
+            updateBadge();
+
             select.addEventListener('change', () => {
+                updateBadge();
                 const option = select.selectedOptions[0];
                 const row = select.closest('tr');
                 if (!option || !row || !option.dataset.displayName) {
@@ -62,12 +82,18 @@
         const submit = document.getElementById('chat-submit');
         const errorBox = document.getElementById('chat-error');
         const conversationInput = document.getElementById('conversation-id');
+        let toolStatusQueue = [];
+        let busy = false;
 
         input.addEventListener('keydown', (event) => {
             if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                 form.requestSubmit();
             }
         });
+
+        const scrollToEnd = () => {
+            messageList.scrollTop = messageList.scrollHeight;
+        };
 
         const appendMessage = (role, content) => {
             const empty = messageList.querySelector('.empty-chat');
@@ -92,14 +118,206 @@
 
             article.append(meta, body);
             messageList.appendChild(article);
-            messageList.scrollTop = messageList.scrollHeight;
+            scrollToEnd();
             return body;
+        };
+
+        const summarizeInput = (inputValue) => {
+            if (!inputValue || typeof inputValue !== 'object') {
+                return '';
+            }
+            return Object.entries(inputValue)
+                .slice(0, 3)
+                .map(([key, value]) => `${key}: ${String(value).slice(0, 60)}`)
+                .join(' / ');
+        };
+
+        const appendToolStatus = (event) => {
+            const el = document.createElement('div');
+            el.className = 'tool-event running';
+            const label = document.createElement('span');
+            label.className = 'tool-event-label';
+            label.textContent = `ツール実行中: ${event.name || event.tool}`;
+            const detail = document.createElement('small');
+            detail.className = 'tool-event-detail';
+            detail.textContent = summarizeInput(event.input);
+            el.append(label, detail);
+            messageList.appendChild(el);
+            toolStatusQueue.push(el);
+            scrollToEnd();
+        };
+
+        const updateToolStatus = (event) => {
+            const el = toolStatusQueue.shift();
+            if (!el) {
+                return;
+            }
+            el.classList.remove('running');
+            el.classList.add(event.status === 'success' ? 'success' : 'failed');
+            const label = el.querySelector('.tool-event-label');
+            if (label) {
+                label.textContent = `${event.name || event.tool}: ${event.status === 'success' ? '完了' : '失敗'}`;
+            }
+        };
+
+        const setInputEnabled = (enabled) => {
+            input.disabled = !enabled;
+            submit.disabled = !enabled;
+            submit.textContent = enabled ? '送信' : '処理中…';
+            if (enabled) {
+                input.focus();
+            }
+        };
+
+        const readStream = async (response, onEvent) => {
+            if (!response.ok || !response.body) {
+                let messageText = `HTTP ${response.status}`;
+                try {
+                    const data = await response.json();
+                    if (data.error) {
+                        messageText = data.error;
+                    }
+                } catch (_) {
+                    // JSONでないエラー応答はHTTPステータスのみ表示する。
+                }
+                throw new Error(messageText);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            while (true) {
+                const {value, done} = await reader.read();
+                if (done) {
+                    break;
+                }
+                buffer += decoder.decode(value, {stream: true});
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                    if (line.trim()) {
+                        onEvent(JSON.parse(line));
+                    }
+                }
+            }
+            buffer += decoder.decode();
+            if (buffer.trim()) {
+                onEvent(JSON.parse(buffer));
+            }
+        };
+
+        const postJson = (url, body) => fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken,
+            },
+            body: JSON.stringify(body),
+            credentials: 'same-origin',
+        });
+
+        const removeApprovalCard = () => {
+            document.getElementById('approval-card')?.remove();
+        };
+
+        // 承認カードのボタンを有効化する。getBodyは応答テキストの出力先を返す関数。
+        const bindApprovalCard = (card, getBody) => {
+            const runId = card.dataset.runId;
+            card.querySelectorAll('button[data-decision]').forEach((button) => {
+                button.addEventListener('click', async () => {
+                    const assistantBody = typeof getBody === 'function' ? getBody() : getBody;
+                    const decision = button.dataset.decision;
+                    card.querySelectorAll('button').forEach((b) => {
+                        b.disabled = true;
+                    });
+                    errorBox.textContent = '';
+                    // 再開後にさらに承認待ちが発生したかどうかを追跡する。
+                    // 発生した場合は新しいカードを消さず、入力も再有効化しない。
+                    let furtherApproval = false;
+                    try {
+                        const response = await postJson('api/chat_resume.php', {
+                            run_id: Number(runId),
+                            decision,
+                        });
+                        await readStream(response, (event) => {
+                            if (event.type === 'approval_wait') {
+                                furtherApproval = true;
+                            }
+                            processEvent(event, assistantBody);
+                        });
+                        if (!furtherApproval) {
+                            removeApprovalCard();
+                            setInputEnabled(true);
+                        }
+                    } catch (error) {
+                        errorBox.textContent = error.message || '通信エラーが発生しました。';
+                        removeApprovalCard();
+                        setInputEnabled(true);
+                    } finally {
+                        scrollToEnd();
+                    }
+                });
+            });
+        };
+
+        const showApprovalCard = (event, assistantBody) => {
+            removeApprovalCard();
+            const card = document.createElement('div');
+            card.id = 'approval-card';
+            card.className = 'approval-card chat-approval';
+            card.dataset.runId = event.run_id;
+
+            const title = document.createElement('h3');
+            title.textContent = 'ツール実行の承認待ち';
+            const description = document.createElement('p');
+            description.textContent = 'NETNAVIが以下の操作を実行しようとしています。内容を確認してください。';
+            const toolLine = document.createElement('p');
+            const toolCode = document.createElement('code');
+            toolCode.textContent = event.tool;
+            toolLine.append('ツール: ', toolCode);
+            const inputPre = document.createElement('pre');
+            inputPre.className = 'approval-input';
+            inputPre.textContent = JSON.stringify(event.input || {}, null, 2);
+
+            const actions = document.createElement('div');
+            actions.className = 'skill-actions';
+            const buttons = [
+                ['approve', '承認して実行', 'primary-button'],
+                ['reject', '拒否（実行しないで続行）', 'secondary-button'],
+                ['cancel', 'キャンセル', 'secondary-button'],
+            ];
+            for (const [decision, label, cls] of buttons) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = cls;
+                btn.dataset.decision = decision;
+                btn.textContent = label;
+                actions.appendChild(btn);
+            }
+
+            card.append(title, description, toolLine, inputPre, actions);
+            form.before(card);
+            bindApprovalCard(card, assistantBody);
+            setInputEnabled(false);
+            scrollToEnd();
         };
 
         const processEvent = (event, assistantBody) => {
             if (event.type === 'delta') {
                 assistantBody.textContent += event.content || '';
-                messageList.scrollTop = messageList.scrollHeight;
+                scrollToEnd();
+                return;
+            }
+            if (event.type === 'tool_start') {
+                appendToolStatus(event);
+                return;
+            }
+            if (event.type === 'tool_end') {
+                updateToolStatus(event);
+                return;
+            }
+            if (event.type === 'approval_wait') {
+                showApprovalCard(event, assistantBody);
                 return;
             }
             if (event.type === 'done') {
@@ -113,8 +331,18 @@
             }
         };
 
+        // ページ表示時点で承認待ちがある場合は入力を止める。応答メッセージは承認操作時に作る。
+        const initialCard = document.getElementById('approval-card');
+        if (initialCard) {
+            bindApprovalCard(initialCard, () => appendMessage('assistant', ''));
+            setInputEnabled(false);
+        }
+
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
+            if (busy) {
+                return;
+            }
             const message = input.value.trim();
             if (!message) {
                 return;
@@ -124,63 +352,17 @@
             appendMessage('user', message);
             const assistantBody = appendMessage('assistant', '');
             input.value = '';
-            input.disabled = true;
-            submit.disabled = true;
-            submit.textContent = '送信中…';
+            busy = true;
+            setInputEnabled(false);
 
             try {
-                const response = await fetch('api/chat_stream.php', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-Token': csrfToken,
-                    },
-                    body: JSON.stringify({
-                        conversation_id: conversationInput.value || null,
-                        message,
-                    }),
-                    credentials: 'same-origin',
+                const response = await postJson('api/chat_stream.php', {
+                    conversation_id: conversationInput.value || null,
+                    message,
                 });
+                await readStream(response, (streamEvent) => processEvent(streamEvent, assistantBody));
 
-                if (!response.ok || !response.body) {
-                    let messageText = `HTTP ${response.status}`;
-                    try {
-                        const data = await response.json();
-                        if (data.error) {
-                            messageText = data.error;
-                        }
-                    } catch (_) {
-                        // JSONでないエラー応答はHTTPステータスのみ表示する。
-                    }
-                    throw new Error(messageText);
-                }
-
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder('utf-8');
-                let buffer = '';
-
-                while (true) {
-                    const {value, done} = await reader.read();
-                    if (done) {
-                        break;
-                    }
-                    buffer += decoder.decode(value, {stream: true});
-                    const lines = buffer.split('\n');
-                    buffer = lines.pop() || '';
-                    for (const line of lines) {
-                        if (!line.trim()) {
-                            continue;
-                        }
-                        processEvent(JSON.parse(line), assistantBody);
-                    }
-                }
-
-                buffer += decoder.decode();
-                if (buffer.trim()) {
-                    processEvent(JSON.parse(buffer), assistantBody);
-                }
-
-                if (!assistantBody.textContent.trim()) {
+                if (!assistantBody.textContent.trim() && !document.getElementById('approval-card')) {
                     assistantBody.textContent = '（応答を取得できませんでした）';
                 }
             } catch (error) {
@@ -189,12 +371,14 @@
                     assistantBody.textContent = 'エラーのため応答を完了できませんでした。';
                 }
             } finally {
-                input.disabled = false;
-                submit.disabled = false;
-                submit.textContent = '送信';
-                input.focus();
-                messageList.scrollTop = messageList.scrollHeight;
+                busy = false;
+                // 承認待ちカードが出ている間は入力を再開しない。
+                if (!document.getElementById('approval-card')) {
+                    setInputEnabled(true);
+                }
+                scrollToEnd();
             }
         });
     }
+
 })();

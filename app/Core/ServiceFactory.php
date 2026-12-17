@@ -55,29 +55,21 @@ final class ServiceFactory
     public static function conversationService(App $app): ConversationService
     {
         $llm = new OpenRouterService(self::openRouterConfig($app));
-        $models = new ModelSettingsRepository($app->db());
-        $usage = new ApiUsageRepository($app->db());
         $memoryService = new MemoryService(
             new MemoryRepository($app->db()),
-            $models,
-            $usage,
+            new ModelSettingsRepository($app->db()),
+            new ApiUsageRepository($app->db()),
             $llm,
             $app->logger()
         );
-        $skillService = self::skillService($app);
 
         return new ConversationService(
             $app->db(),
             new ConversationRepository($app->db()),
             new MessageRepository($app->db()),
-            new PersonalityRepository($app->db()),
-            $models,
-            $usage,
-            $llm,
-            (int)$app->config('chat.history_limit', 30),
-            (int)$app->config('chat.max_message_length', 8000),
+            new AgentRunRepository($app->db()),
             $memoryService,
-            $skillService
+            (int)$app->config('chat.max_message_length', 8000)
         );
     }
 
@@ -174,7 +166,9 @@ final class ServiceFactory
             $memoryService,
             self::skillService($app),
             (int)$app->config('agent.max_steps', 8),
-            (int)$app->config('agent.time_budget_seconds', 100)
+            (int)$app->config('agent.time_budget_seconds', 100),
+            new MessageRepository($app->db()),
+            (int)$app->config('chat.history_limit', 30)
         );
     }
 

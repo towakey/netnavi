@@ -43,6 +43,22 @@ final class ChatController
             ? []
             : $messageRepository->listByConversation((int)$activeConversation['id']);
 
+        $pendingApproval = null;
+        if ($activeConversation !== null) {
+            $pendingApproval = ServiceFactory::conversationService($this->app)
+                ->pendingApproval((int)$user['id'], (int)$activeConversation['id']);
+        }
+
+        $enabledTools = [];
+        foreach (ServiceFactory::toolService($this->app)->enabledTools() as $tool) {
+            $enabledTools[] = [
+                'key' => $tool->key(),
+                'name' => $tool->name(),
+                'description' => $tool->description(),
+                'approval' => $tool->permissionLevel() !== 'safe',
+            ];
+        }
+
         View::render($this->app, 'chat', [
             'title' => 'Chat',
             'user' => $user,
@@ -51,6 +67,8 @@ final class ChatController
             'messages' => $messages,
             'chatModel' => (new ModelSettingsRepository($this->app->db()))->forPurpose('chat'),
             'personality' => (new PersonalityRepository($this->app->db()))->active(),
+            'pendingApproval' => $pendingApproval,
+            'enabledTools' => $enabledTools,
         ]);
     }
 }

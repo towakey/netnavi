@@ -5,6 +5,17 @@
         <p class="muted">
             <?= e($personality['name'] ?? 'NETNAVI') ?> / <code><?= e($chatModel['model_id'] ?? 'model未設定') ?></code>
         </p>
+        <details class="chat-tools-detail">
+            <summary>利用可能なツール（<?= count($enabledTools) ?>件）</summary>
+            <ul class="compact-list">
+                <?php foreach ($enabledTools as $tool): ?>
+                    <li>
+                        <span><strong><?= e($tool['name']) ?></strong><?= $tool['approval'] ? '<span class="memory-badge">承認必須</span>' : '' ?></span>
+                        <span><?= e(str_limit($tool['description'], 100)) ?></span>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </details>
     </div>
     <a class="secondary-button" href="chat.php?new=1">新規チャット</a>
 </header>
@@ -50,6 +61,28 @@
                 </article>
             <?php endforeach; ?>
         </div>
+
+        <?php if ($pendingApproval !== null): ?>
+            <div id="approval-card" class="approval-card chat-approval" data-run-id="<?= e($pendingApproval['run_id']) ?>">
+                <h3>ツール実行の承認待ち</h3>
+                <p>NETNAVIが以下の操作を実行しようとしています。内容を確認してください。</p>
+                <dl class="definition-list">
+                    <dt>ツール</dt>
+                    <dd><code><?= e($pendingApproval['tool']) ?></code></dd>
+                    <dt>入力</dt>
+                    <dd><pre class="approval-input"><?= e(json_encode($pendingApproval['input'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) ?></pre></dd>
+                    <?php if ($pendingApproval['expires_at'] !== null): ?>
+                        <dt>承認期限</dt>
+                        <dd><?= e($pendingApproval['expires_at']) ?></dd>
+                    <?php endif; ?>
+                </dl>
+                <div class="skill-actions">
+                    <button class="primary-button" type="button" data-decision="approve">承認して実行</button>
+                    <button class="secondary-button" type="button" data-decision="reject">拒否（実行しないで続行）</button>
+                    <button class="secondary-button" type="button" data-decision="cancel">キャンセル</button>
+                </div>
+            </div>
+        <?php endif; ?>
 
         <form id="chat-form" class="chat-form">
             <input type="hidden" id="conversation-id" value="<?= e($activeConversation['id'] ?? '') ?>">

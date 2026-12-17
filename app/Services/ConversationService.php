@@ -4,57 +4,108 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Contracts\ChatModelInterface;
-use App\Repositories\ApiUsageRepository;
+use App\Repositories\AgentRunRepository;
 use App\Repositories\ConversationRepository;
 use App\Repositories\MessageRepository;
-use App\Repositories\ModelSettingsRepository;
-use App\Repositories\PersonalityRepository;
 use PDO;
 
+/**
+ * 通常チャットの受付・会話管理と、Agentループ経由の応答生成を繋ぐサービス。
+ * Tool実行そのものはAgentService（共通実行基盤）へ委譲する。
+ */
 final class ConversationService
 {
     public function __construct(
         private readonly PDO $pdo,
         private readonly ConversationRepository $conversations,
         private readonly MessageRepository $messages,
-        private readonly PersonalityRepository $personalities,
-        private readonly ModelSettingsRepository $models,
-        private readonly ApiUsageRepository $usage,
-        private readonly ChatModelInterface $llm,
-        private readonly int $historyLimit,
-        private readonly int $maxMessageLength,
+        private readonly AgentRunRepository $runs,
         private readonly ?MemoryService $memoryService = null,
-        private readonly ?SkillService $skillService = null
+        private readonly int $maxMessageLength = 8000
     ) {
     }
 
-    public function sendReply(int $userId, ?int $conversationId, string $content): array
+    /**
+     * メッセージを保存し、共通実行基盤で応答を生成する。
+     * $onEvent には ['type' => 'tool_start'|'tool_end'|'approval_wait'|...] が渡される。
+     */
+    public function sendReply(int $userId, ?int $conversationId, string $content, AgentService $agent, ?callable $onEvent = null): array
     {
         $prepared = $this->prepare($userId, $conversationId, $content);
+        $run = $agent->startForConversation(
+            $userId,
+            (int)$prepared['conversation']['id'],
+            $prepared['input'],
+            $onEvent
+        );
 
-        try {
-            $response = $this->llm->complete($prepared['llm_messages'], $prepared['model']['model_id']);
-        } catch (\Throwable $e) {
-            $this->recordError($userId, $prepared, $e);
-            throw $e;
-        }
-
-        return $this->finalizeSuccess($userId, $prepared, $response);
+        return $this->finalizeRun($userId, $prepared, $run);
     }
 
-    public function streamReply(int $userId, ?int $conversationId, string $content, callable $onDelta): array
+    /** 承認・拒否後のループ再開。チャットAPIから呼ぶ。 */
+    public function resumeRun(int $userId, int $runId, bool $approved, AgentService $agent, ?callable $onEvent = null): array
     {
-        $prepared = $this->prepare($userId, $conversationId, $content);
-
-        try {
-            $response = $this->llm->stream($prepared['llm_messages'], $prepared['model']['model_id'], $onDelta);
-        } catch (\Throwable $e) {
-            $this->recordError($userId, $prepared, $e);
-            throw $e;
+        $before = $this->runs->findForUser($runId, $userId);
+        if ($before === null) {
+            throw new \InvalidArgumentException('実行が見つかりません。');
+        }
+        $conversationId = (int)($before['conversation_id'] ?? 0);
+        if ($conversationId <= 0) {
+            throw new \InvalidArgumentException('この実行は会話に紐付いていません。');
         }
 
-        return $this->finalizeSuccess($userId, $prepared, $response);
+        $run = $agent->resume($runId, $userId, $approved, $onEvent);
+
+        $prepared = [
+            'conversation' => $this->conversations->findForUser($conversationId, $userId),
+            'user_message_id' => null,
+            'input' => (string)$before['objective'],
+        ];
+
+        return $this->finalizeRun($userId, $prepared, $run);
+    }
+
+    /** 承認待ちの実行をキャンセルし、会話へ通知メッセージを残す。 */
+    public function cancelRun(int $userId, int $runId, AgentService $agent): array
+    {
+        $before = $this->runs->findForUser($runId, $userId);
+        if ($before === null || $before['conversation_id'] === null) {
+            throw new \InvalidArgumentException('キャンセルできる実行が見つかりません。');
+        }
+        $agent->cancel($runId, $userId);
+
+        $conversationId = (int)$before['conversation_id'];
+        $note = '操作をキャンセルしました。';
+        $this->messages->create($conversationId, 'assistant', $note);
+        $this->conversations->touch($conversationId);
+
+        return [
+            'conversation_id' => $conversationId,
+            'status' => 'cancelled',
+            'content' => $note,
+            'run' => $this->runs->findForUser($runId, $userId),
+        ];
+    }
+
+    /** 会話の承認待ち状態を返す（チャット画面表示用）。 */
+    public function pendingApproval(int $userId, int $conversationId): ?array
+    {
+        $run = $this->runs->waitingApprovalForConversation($conversationId, $userId);
+        if ($run === null) {
+            return null;
+        }
+        $step = $this->runs->pendingApprovalStep((int)$run['id']);
+        if ($step === null) {
+            return null;
+        }
+
+        return [
+            'run_id' => (int)$run['id'],
+            'step_id' => (int)$step['id'],
+            'tool' => (string)$step['tool_id'],
+            'input' => json_decode((string)$step['input_json'], true) ?: [],
+            'expires_at' => $run['approval_expires_at'] ?? null,
+        ];
     }
 
     private function prepare(int $userId, ?int $conversationId, string $content): array
@@ -67,11 +118,6 @@ final class ConversationService
             throw new \InvalidArgumentException('メッセージが長すぎます。' . $this->maxMessageLength . '文字以内にしてください。');
         }
 
-        $model = $this->models->forPurpose('chat');
-        if ($model === null) {
-            throw new \RuntimeException('会話用モデルが設定されていません。設定画面で確認してください。');
-        }
-
         if ($conversationId === null) {
             $conversationId = $this->conversations->create($userId, str_limit($content, 48), 'chat');
         }
@@ -80,75 +126,49 @@ final class ConversationService
         if ($conversation === null) {
             throw new \InvalidArgumentException('指定された会話が見つかりません。');
         }
+        if ($this->runs->waitingApprovalForConversation((int)$conversation['id'], $userId) !== null) {
+            throw new \InvalidArgumentException('この会話には承認待ちの操作があります。先に承認または拒否してください。');
+        }
 
         $userMessageId = $this->messages->create((int)$conversation['id'], 'user', $content);
         $this->conversations->touch((int)$conversation['id']);
 
-        $history = $this->messages->listByConversation((int)$conversation['id'], $this->historyLimit);
-        $systemPrompt = $this->systemPrompt();
-        if ($this->memoryService !== null) {
-            $systemPrompt .= $this->memoryService->contextFor($userId, $content);
-        }
-        if ($this->skillService !== null) {
-            $systemPrompt .= $this->skillService->contextFor($content);
-        }
-        $llmMessages = [
-            ['role' => 'system', 'content' => $systemPrompt],
-        ];
-        foreach ($history as $message) {
-            if (!in_array($message['role'], ['user', 'assistant'], true)) {
-                continue;
-            }
-            $llmMessages[] = [
-                'role' => $message['role'],
-                'content' => $message['content'],
-            ];
-        }
-
         return [
             'conversation' => $conversation,
             'user_message_id' => $userMessageId,
-            'llm_messages' => $llmMessages,
-            'model' => $model,
             'input' => $content,
         ];
     }
 
-    private function finalizeSuccess(int $userId, array $prepared, array $response): array
+    /** 実行結果を会話へ確定させる。完了時だけassistantメッセージと記憶抽出を行う。 */
+    private function finalizeRun(int $userId, array $prepared, array $run): array
     {
-        $content = trim((string)($response['content'] ?? ''));
-        if ($content === '') {
-            throw new \RuntimeException('モデルから空の応答が返されました。');
+        $conversationId = (int)$prepared['conversation']['id'];
+        $status = (string)$run['status'];
+
+        if ($status === 'waiting_approval') {
+            return [
+                'conversation_id' => $conversationId,
+                'status' => 'waiting_approval',
+                'run_id' => (int)$run['id'],
+                'content' => '',
+                'memory' => ['skipped' => true],
+            ];
         }
 
-        $usage = $this->normalizeUsage($prepared, $response);
-        $conversationId = (int)$prepared['conversation']['id'];
-        $actualModel = (string)($response['model'] ?? $prepared['model']['model_id']);
+        if ($status === 'completed') {
+            $content = trim((string)$run['result']);
+            if ($content === '') {
+                $content = '応答を生成できませんでした。';
+            }
+        } else {
+            $error = trim((string)($run['error_message'] ?? 'エラーが発生しました。'));
+            $content = '申し訳ありません。処理を完了できませんでした: ' . str_limit($error, 300);
+        }
 
         $this->pdo->beginTransaction();
         try {
-            $assistantMessageId = $this->messages->create(
-                $conversationId,
-                'assistant',
-                $content,
-                $actualModel,
-                $usage['completion_tokens'],
-                'complete'
-            );
-            $usageId = $this->usage->create([
-                'user_id' => $userId,
-                'conversation_id' => $conversationId,
-                'message_id' => $assistantMessageId,
-                'purpose' => 'chat',
-                'requested_model_id' => $prepared['model']['model_id'],
-                'actual_model_id' => $actualModel,
-                'prompt_tokens' => $usage['prompt_tokens'],
-                'completion_tokens' => $usage['completion_tokens'],
-                'total_tokens' => $usage['total_tokens'],
-                'estimated_cost' => $usage['cost'],
-                'usage_source' => $usage['source'],
-                'status' => 'success',
-            ]);
+            $assistantMessageId = $this->messages->create($conversationId, 'assistant', $content);
             $this->conversations->touch($conversationId);
             $this->pdo->commit();
         } catch (\Throwable $e) {
@@ -159,7 +179,7 @@ final class ConversationService
         }
 
         $memoryStats = ['created' => 0, 'updated' => 0, 'confirmed' => 0, 'candidates' => 0, 'skipped' => true, 'error' => false];
-        if ($this->memoryService !== null) {
+        if ($status === 'completed' && $this->memoryService !== null && $prepared['user_message_id'] !== null) {
             $memoryStats = $this->memoryService->extractAndStoreSafely(
                 $userId,
                 $conversationId,
@@ -171,112 +191,11 @@ final class ConversationService
 
         return [
             'conversation_id' => $conversationId,
-            'user_message_id' => $prepared['user_message_id'],
+            'status' => $status,
+            'run_id' => (int)$run['id'],
             'assistant_message_id' => $assistantMessageId,
-            'usage_id' => $usageId,
             'content' => $content,
-            'model' => $actualModel,
-            'usage' => $usage,
             'memory' => $memoryStats,
         ];
-    }
-
-    private function normalizeUsage(array $prepared, array $response): array
-    {
-        $apiUsage = is_array($response['usage'] ?? null) ? $response['usage'] : [];
-        $promptTokens = $this->intOrNull($apiUsage['prompt_tokens'] ?? null);
-        $completionTokens = $this->intOrNull($apiUsage['completion_tokens'] ?? null);
-        $totalTokens = $this->intOrNull($apiUsage['total_tokens'] ?? null);
-        $cost = $this->floatOrNull($apiUsage['cost'] ?? null);
-        $source = 'api';
-
-        if ($promptTokens === null || $completionTokens === null || $totalTokens === null) {
-            $promptTokens = $promptTokens ?? $this->estimateMessagesTokens($prepared['llm_messages']);
-            $completionTokens = $completionTokens ?? $this->estimateTokens((string)($response['content'] ?? ''));
-            $totalTokens = $totalTokens ?? ($promptTokens + $completionTokens);
-            $source = 'estimated';
-        }
-
-        if ($cost === null) {
-            $inputCost = ((float)$prepared['model']['input_cost_per_1m'] / 1_000_000) * $promptTokens;
-            $outputCost = ((float)$prepared['model']['output_cost_per_1m'] / 1_000_000) * $completionTokens;
-            $cost = round($inputCost + $outputCost, 8);
-        }
-
-        return [
-            'prompt_tokens' => $promptTokens,
-            'completion_tokens' => $completionTokens,
-            'total_tokens' => $totalTokens,
-            'cost' => $cost,
-            'source' => $source,
-        ];
-    }
-
-    private function recordError(int $userId, array $prepared, \Throwable $e): void
-    {
-        try {
-            $this->usage->create([
-                'user_id' => $userId,
-                'conversation_id' => (int)$prepared['conversation']['id'],
-                'message_id' => null,
-                'purpose' => 'chat',
-                'requested_model_id' => $prepared['model']['model_id'],
-                'actual_model_id' => null,
-                'status' => 'error',
-                'error_message' => $e->getMessage(),
-                'usage_source' => 'api',
-            ]);
-        } catch (\Throwable) {
-            // ログ記録失敗で本来の例外を隠さない。
-        }
-    }
-
-    private function systemPrompt(): string
-    {
-        $personality = $this->personalities->active();
-        if ($personality === null) {
-            return 'あなたはNETNAVIです。ユーザーを丁寧に支援してください。';
-        }
-
-        $sections = [
-            'あなたはNETNAVIという個人専用AIエージェントです。現在日時: ' . date('Y-m-d H:i'),
-            '名前: ' . $personality['name'],
-            '基本人格: ' . $personality['base_personality'],
-            '口調: ' . $personality['tone'],
-            '応答スタイル: ' . $personality['response_style'],
-            '行動方針: ' . $personality['behavior_policy'],
-            'ユーザーとの関係性: ' . $personality['relationship'],
-            '行動上の制約: ' . $personality['behavior_constraints'],
-        ];
-        if (trim((string)$personality['custom_instructions']) !== '') {
-            $sections[] = '追加指示: ' . $personality['custom_instructions'];
-        }
-
-        return implode("\n", $sections);
-    }
-
-    private function estimateMessagesTokens(array $messages): int
-    {
-        $total = 0;
-        foreach ($messages as $message) {
-            $total += $this->estimateTokens((string)($message['content'] ?? ''));
-        }
-
-        return $total;
-    }
-
-    private function estimateTokens(string $text): int
-    {
-        return max(1, (int)ceil(mb_strlen($text) / 4));
-    }
-
-    private function intOrNull(mixed $value): ?int
-    {
-        return is_numeric($value) ? (int)$value : null;
-    }
-
-    private function floatOrNull(mixed $value): ?float
-    {
-        return is_numeric($value) ? (float)$value : null;
     }
 }

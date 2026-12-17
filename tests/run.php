@@ -77,6 +77,46 @@ function remove_tree(string $path): void
     rmdir($path);
 }
 
+
+/** テスト用のChat/Agent共通スタックを構築する。 */
+function makeChatStack(PDO $pdo, ChatModelInterface $llm, ?MemoryService $memory = null, ?SkillService $skills = null, int $maxSteps = 8): array
+{
+    $memoryRepository = new MemoryRepository($pdo);
+    $scheduleRepository = new ScheduleRepository($pdo);
+    $tools = new ToolService(new ToolRepository($pdo), [
+        new DatetimeTool(),
+        new MemorySearchTool($memoryRepository),
+        new MemorySaveTool($memoryRepository),
+        new ScheduleSearchTool($scheduleRepository),
+        new ScheduleCreateTool($scheduleRepository, new ScheduleService($scheduleRepository)),
+        new WebSearchTool(),
+    ]);
+    $agent = new AgentService(
+        new AgentRunRepository($pdo),
+        $tools,
+        new ModelSettingsRepository($pdo),
+        new ApiUsageRepository($pdo),
+        $llm,
+        new PersonalityRepository($pdo),
+        $memory,
+        $skills,
+        $maxSteps,
+        100,
+        new MessageRepository($pdo),
+        30
+    );
+    $chat = new ConversationService(
+        $pdo,
+        new ConversationRepository($pdo),
+        new MessageRepository($pdo),
+        new AgentRunRepository($pdo),
+        $memory,
+        8000
+    );
+
+    return [$chat, $agent];
+}
+
 $root = dirname(__DIR__);
 $pdo = new PDO('sqlite::memory:', null, null, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -124,37 +164,30 @@ $fakeLlm = new class implements ChatModelInterface {
     }
 };
 
-$service = new ConversationService(
-    $pdo,
-    new ConversationRepository($pdo),
-    new MessageRepository($pdo),
-    new PersonalityRepository($pdo),
-    new ModelSettingsRepository($pdo),
-    new ApiUsageRepository($pdo),
-    $fakeLlm,
-    30,
-    8000
-);
+[$service, $agentService] = makeChatStack($pdo, $fakeLlm);
 
-$result = $service->sendReply($userId, null, 'こんにちは。これはテストです。');
+$result = $service->sendReply($userId, null, 'こんにちは。これはテストです。', $agentService);
 check($result['content'] === 'テスト応答です。', '会話サービスが応答を返すこと');
-check($result['usage']['total_tokens'] === 15, 'API使用量が正規化されること');
+check($result['status'] === 'completed', '通常応答がcompletedで完了すること');
+check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'chat' AND prompt_tokens = 10")->fetchColumn() === 1, 'チャットのAPI使用量が記録されること');
 
-$streamed = '';
-$streamResult = $service->streamReply($userId, null, 'ストリーミング確認', static function (string $delta) use (&$streamed): void {
-    $streamed .= $delta;
+$events = [];
+$eventResult = $service->sendReply($userId, null, 'イベント確認', $agentService, static function (array $event) use (&$events): void {
+    $events[] = $event;
 });
-check($streamed === 'テスト応答です。', 'ストリーミング差分が連結されること');
-check($streamResult['content'] === 'テスト応答です。', 'ストリーミング結果が保存対象になること');
+check($eventResult['content'] === 'テスト応答です。', 'イベント付き送信でも応答が返ること');
 
 $messages = (new MessageRepository($pdo))->listByConversation((int)$result['conversation_id']);
 check(count($messages) === 2, 'ユーザー/アシスタント両方のメッセージが保存されること');
 check((int)(new ApiUsageRepository($pdo))->totalsByUser($userId)['requests'] === 2, 'API使用量が記録されること');
+check((int)$pdo->query("SELECT COUNT(*) FROM agent_runs WHERE trigger_type = 'chat'")->fetchColumn() === 2, 'チャット実行がagent_runsへ記録されること');
+$firstChatRun = $pdo->query("SELECT * FROM agent_runs WHERE trigger_type = 'chat' ORDER BY id LIMIT 1")->fetch();
+check($firstChatRun !== false && $firstChatRun['conversation_id'] !== null, 'チャット実行が会話へ紐付くこと');
 
 $otherUserId = $users->create('other', password_hash('long-enough-password', PASSWORD_DEFAULT), 'Other', 'user');
 $accessDenied = false;
 try {
-    $service->sendReply($otherUserId, (int)$result['conversation_id'], '他人の会話への投稿');
+    $service->sendReply($otherUserId, (int)$result['conversation_id'], '他人の会話への投稿', $agentService);
 } catch (InvalidArgumentException) {
     $accessDenied = true;
 }
@@ -222,31 +255,21 @@ $memoryLlm = new class implements ChatModelInterface {
     }
 };
 
-$serviceWithMemory = new ConversationService(
-    $pdo,
-    new ConversationRepository($pdo),
-    new MessageRepository($pdo),
-    new PersonalityRepository($pdo),
+$memoryServiceForChat = new MemoryService(
+    $memoryRepository,
     new ModelSettingsRepository($pdo),
     new ApiUsageRepository($pdo),
-    $memoryLlm,
-    30,
-    8000,
-    new MemoryService(
-        $memoryRepository,
-        new ModelSettingsRepository($pdo),
-        new ApiUsageRepository($pdo),
-        $memoryLlm
-    )
+    $memoryLlm
 );
+[$serviceWithMemory, $agentWithMemory] = makeChatStack($pdo, $memoryLlm, $memoryServiceForChat);
 
-$memoryResult = $serviceWithMemory->sendReply($userId, null, '私の好きな色は青です。覚えておいて。');
+$memoryResult = $serviceWithMemory->sendReply($userId, null, '私の好きな色は青です。覚えておいて。', $agentWithMemory);
 check($memoryResult['memory']['created'] === 1, '会話から記憶を抽出できること');
 $extracted = $memoryRepository->findByTitle($userId, 'preference', '好きな色');
 check($extracted !== null && $extracted['status'] === 'active', '抽出記憶が有効状態で保存されること');
 
 $before = count($memoryLlm->captured);
-$serviceWithMemory->sendReply($userId, (int)$memoryResult['conversation_id'], '私の好きな色は何？');
+$serviceWithMemory->sendReply($userId, (int)$memoryResult['conversation_id'], '私の好きな色は何？', $agentWithMemory);
 $chatMessages = $memoryLlm->captured[$before];
 check(str_contains((string)$chatMessages[0]['content'], 'ユーザーの好きな色は青'), '関連記憶がチャットプロンプトへ注入されること');
 check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'memory'")->fetchColumn() >= 2, '記憶抽出のAPI使用量が記録されること');
@@ -524,9 +547,10 @@ $scriptedLlmAlwaysTool = new class implements ChatModelInterface {
         return $this->complete($messages, $model, $options);
     }
 };
-$loopAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlmAlwaysTool, $personalities, null, null, 3, 100);
+$loopAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlmAlwaysTool, $personalities, null, null, 5, 100);
 $run = $loopAgent->start($userId, '無限ループテスト');
-check($run['status'] === 'failed' && str_contains((string)$run['error_message'], '最大ステップ数'), '最大ステップ数で実行が中断されること');
+check($run['status'] === 'failed', '無限ループが中断されること');
+check(str_contains((string)$run['error_message'], '繰り返') || str_contains((string)$run['error_message'], '最大ステップ数'), '反復または最大ステップ数で中断されること');
 
 // 無効化ツール: 実行せずエラー結果を返す
 $datetimeRow = $toolRepository->findByKey('datetime_now');
@@ -619,21 +643,9 @@ check(is_file($skillRoot . '/note-taker/SKILL.md'), '貼り付けたSKILL.mdを�
 $skillService->remove($pasteSkillId, $userId);
 check($skillRepository->find($pasteSkillId)['status'] === 'removed' && !is_dir($skillRoot . '/note-taker'), 'スキルを削除できること');
 
-$serviceWithSkills = new ConversationService(
-    $pdo,
-    new ConversationRepository($pdo),
-    new MessageRepository($pdo),
-    new PersonalityRepository($pdo),
-    new ModelSettingsRepository($pdo),
-    new ApiUsageRepository($pdo),
-    $memoryLlm,
-    30,
-    8000,
-    null,
-    $skillService
-);
+[$serviceWithSkills, $agentWithSkills] = makeChatStack($pdo, $memoryLlm, null, $skillService);
 $before = count($memoryLlm->captured);
-$serviceWithSkills->sendReply($userId, null, 'travel-plannerを使って旅行計画を立てて');
+$serviceWithSkills->sendReply($userId, null, 'travel-plannerを使って旅行計画を立てて', $agentWithSkills);
 $skillMessages = $memoryLlm->captured[$before];
 check(str_contains((string)$skillMessages[0]['content'], '旅行の相談では目的地'), '有効スキルがチャットプロンプトへ注入されること');
 file_put_contents($skillRoot . '/travel-planner/SKILL.md', str_replace('version: 1.0.0', 'version: 1.0.1', $skillMarkdown));
@@ -894,5 +906,194 @@ check($mcpServers->find($mcpServerId) === null, 'MCPサーバーを削除でき�
 check($toolRepository->findByKey($echoKey) === null, '関連ツール行が削除されること');
 check($systemSettings->get('mcp_token_' . $mcpServerId, '') === '', 'トークンが削除されること');
 @unlink($mcpKeyPath);
+
+
+// --- Chat + Tool 統合テスト ---
+[$chatSvc, $chatAgent] = makeChatStack($pdo, $scriptedLlm);
+$chatRuns = new AgentRunRepository($pdo);
+
+// 1. 自動実行ツール: datetime_nowを使う応答
+$scriptedLlm->captured = [];
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('datetime_now', [])],
+    ['content' => '現在時刻をお伝えしました。', 'tool_calls' => []],
+];
+$events = [];
+$r = $chatSvc->sendReply($userId, null, '今何時？', $chatAgent, static function (array $e) use (&$events): void {
+    $events[] = $e;
+});
+check($r['status'] === 'completed' && $r['content'] === '現在時刻をお伝えしました。', 'チャットでツール利用の応答が完了すること');
+check(in_array('tool_start', array_column($events, 'type'), true) && in_array('tool_end', array_column($events, 'type'), true), 'ツール実行イベントが発火すること');
+$chatRunRow = $chatRuns->findForUser((int)$r['run_id'], $userId);
+check($chatRunRow['trigger_type'] === 'chat' && $chatRunRow['conversation_id'] !== null, 'チャット実行がtrigger_type=chatで記録されること');
+$chatSteps = $chatRuns->stepsForRun((int)$r['run_id']);
+check(count($chatSteps) === 1 && $chatSteps[0]['tool_id'] === 'datetime_now' && $chatSteps[0]['status'] === 'success', 'ツール実行ステップが記録されること');
+
+// 2. 複数ツール連続実行
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('datetime_now', [])],
+    ['content' => '', 'tool_calls' => agentToolCall('memory_save', ['category' => 'preference', 'title' => '統合テスト記憶', 'content' => 'テスト用の記憶'])],
+    ['content' => '時刻を確認し記憶しました。', 'tool_calls' => []],
+];
+$r = $chatSvc->sendReply($userId, null, '今の時刻を確認してメモして', $chatAgent);
+check($r['status'] === 'completed', '複数ツール連続実行が完了すること');
+check(count($chatRuns->stepsForRun((int)$r['run_id'])) === 2, '複数ステップが記録されること');
+
+// 3. 承認必須ツール: schedule_create
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => 'チャット承認テスト', 'start_at' => '2030-06-01T10:00'])],
+    ['content' => '予定を登録しました。', 'tool_calls' => []],
+];
+$events = [];
+$r = $chatSvc->sendReply($userId, null, '予定を登録して', $chatAgent, static function (array $e) use (&$events): void {
+    $events[] = $e;
+});
+check($r['status'] === 'waiting_approval', '承認必須ツールで承認待ちになること');
+check(in_array('approval_wait', array_column($events, 'type'), true), '承認待ちイベントが発火すること');
+$convMessages = (new MessageRepository($pdo))->listByConversation((int)$r['conversation_id']);
+check(count(array_filter($convMessages, static fn ($m) => $m['role'] === 'assistant')) === 0, '承認待ち中はassistantメッセージを保存しないこと');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'チャット承認テスト', '2000-01-01 00:00:00')) === 0, '承認前に予定が作成されないこと');
+$pending = $chatSvc->pendingApproval($userId, (int)$r['conversation_id']);
+check($pending !== null && $pending['tool'] === 'schedule_create' && $pending['run_id'] === (int)$r['run_id'], '承認待ち情報を取得できること');
+
+// 4. 承認待ち中の新規送信は拒否
+$blocked = false;
+try {
+    $chatSvc->sendReply($userId, (int)$r['conversation_id'], '別のメッセージ', $chatAgent);
+} catch (InvalidArgumentException) {
+    $blocked = true;
+}
+check($blocked, '承認待ち中の新規送信を拒否すること');
+
+// 5. 承認で実行再開
+$scriptedLlm->responses = [
+    ['content' => '予定を登録しました。', 'tool_calls' => []],
+];
+$r2 = $chatSvc->resumeRun($userId, (int)$r['run_id'], true, $chatAgent);
+check($r2['status'] === 'completed', '承認後に完了すること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'チャット承認テスト', '2000-01-01 00:00:00')) === 1, '承認後に予定が作成されること');
+$convMessages = (new MessageRepository($pdo))->listByConversation((int)$r['conversation_id']);
+check(count(array_filter($convMessages, static fn ($m) => $m['role'] === 'assistant')) === 1, '完了後にassistantメッセージが保存されること');
+
+// 6. 二重承認の防止: 同じrunを再度承認できない
+$doubleApprove = false;
+try {
+    $chatSvc->resumeRun($userId, (int)$r['run_id'], true, $chatAgent);
+} catch (InvalidArgumentException) {
+    $doubleApprove = true;
+}
+check($doubleApprove, '完了済みの実行を再承認できないこと');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'チャット承認テスト', '2000-01-01 00:00:00')) === 1, '二重承認で予定が増えないこと');
+
+// 7. 拒否フロー
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => 'チャット拒否テスト', 'start_at' => '2030-06-02T10:00'])],
+    ['content' => '登録をやめました。', 'tool_calls' => []],
+];
+$r = $chatSvc->sendReply($userId, null, '予定を登録して', $chatAgent);
+check($r['status'] === 'waiting_approval', '拒否テストでも承認待ちになること');
+$scriptedLlm->responses = [
+    ['content' => '登録をやめました。', 'tool_calls' => []],
+];
+$r3 = $chatSvc->resumeRun($userId, (int)$r['run_id'], false, $chatAgent);
+check($r3['status'] === 'completed', '拒否後も完了できること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'チャット拒否テスト', '2000-01-01 00:00:00')) === 0, '拒否した予定は作成されないこと');
+
+// 8. キャンセルフロー
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => 'キャンセルテスト', 'start_at' => '2030-06-03T10:00'])],
+];
+$r = $chatSvc->sendReply($userId, null, '予定を登録して', $chatAgent);
+check($r['status'] === 'waiting_approval', 'キャンセルテストで承認待ちになること');
+$cancelResult = $chatSvc->cancelRun($userId, (int)$r['run_id'], $chatAgent);
+check($cancelResult['status'] === 'cancelled', '承認待ちをキャンセルできること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, 'キャンセルテスト', '2000-01-01 00:00:00')) === 0, 'キャンセルで予定は作成されないこと');
+$cancelMessages = (new MessageRepository($pdo))->listByConversation((int)$r['conversation_id']);
+$lastCancel = end($cancelMessages);
+check($lastCancel['role'] === 'assistant' && str_contains($lastCancel['content'], 'キャンセル'), 'キャンセル通知が会話に残ること');
+// キャンセル後は新規送信できること
+$scriptedLlm->responses = [['content' => '了解です。', 'tool_calls' => []]];
+$rAfter = $chatSvc->sendReply($userId, (int)$r['conversation_id'], '次の話題', $chatAgent);
+check($rAfter['status'] === 'completed', 'キャンセル後に新規送信できること');
+
+// 9. 期限切れ承認
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('schedule_create', ['title' => '期限切れテスト', 'start_at' => '2030-06-04T10:00'])],
+];
+$r = $chatSvc->sendReply($userId, null, '予定を登録して', $chatAgent);
+check($r['status'] === 'waiting_approval', '期限切れテストで承認待ちになること');
+$pdo->exec("UPDATE agent_runs SET approval_expires_at = datetime('now', '-1 hour') WHERE id = " . (int)$r['run_id']);
+$expired = false;
+try {
+    $chatSvc->resumeRun($userId, (int)$r['run_id'], true, $chatAgent);
+} catch (InvalidArgumentException $e) {
+    $expired = str_contains($e->getMessage(), '期限');
+}
+check($expired, '期限切れの承認を拒否すること');
+check(count($scheduleRepository->listForUser($userId, 'all', null, '期限切れテスト', '2000-01-01 00:00:00')) === 0, '期限切れで予定は作成されないこと');
+$expiredRun = $chatRuns->findForUser((int)$r['run_id'], $userId);
+check($expiredRun['status'] === 'failed', '期限切れで実行が失敗終了すること');
+
+// 10. Tool非対応モデルのフォールバック
+$fallbackLlm = new class implements ChatModelInterface {
+    public int $calls = 0;
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        $this->calls++;
+        if ($this->calls === 1 && isset($options['tools'])) {
+            throw new RuntimeException('OpenRouter APIエラー (HTTP 400): tools is not supported for this model');
+        }
+        return [
+            'content' => 'ツールなしで応答しました。',
+            'usage' => ['prompt_tokens' => 5, 'completion_tokens' => 5, 'total_tokens' => 10, 'cost' => 0.0],
+            'model' => $model,
+            'id' => 'gen-fallback',
+            'raw' => ['choices' => [['message' => ['role' => 'assistant', 'content' => 'ツールなしで応答しました。']]]],
+        ];
+    }
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        return $this->complete($messages, $model, $options);
+    }
+};
+[$fallbackChat, $fallbackAgent] = makeChatStack($pdo, $fallbackLlm);
+$r = $fallbackChat->sendReply($userId, null, 'フォールバック確認', $fallbackAgent);
+check($r['status'] === 'completed' && $r['content'] === 'ツールなしで応答しました。', 'Tool非対応モデルでフォールバック応答できること');
+check($fallbackLlm->calls === 2, 'ツールなしで1回だけリトライされること');
+
+// 11. LLMエラー時もユーザーへメッセージが残り、会話履歴が壊れないこと
+$errorLlm = new class implements ChatModelInterface {
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        throw new RuntimeException('OpenRouter APIエラー (HTTP 500): upstream error');
+    }
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        return $this->complete($messages, $model, $options);
+    }
+};
+[$errorChat, $errorAgent] = makeChatStack($pdo, $errorLlm);
+$r = $errorChat->sendReply($userId, null, 'エラー発生させて', $errorAgent);
+check($r['status'] === 'failed', 'LLMエラーで実行が失敗すること');
+check(str_contains($r['content'], '完了できませんでした'), '失敗時にユーザー向けメッセージが返ること');
+$errorMessages = (new MessageRepository($pdo))->listByConversation((int)$r['conversation_id']);
+check(count(array_filter($errorMessages, static fn ($m) => $m['role'] === 'assistant')) === 1, '失敗時もassistantメッセージが保存されること');
+check((int)$pdo->query("SELECT COUNT(*) FROM api_usage WHERE purpose = 'chat' AND status = 'error'")->fetchColumn() >= 1, 'チャットのエラー使用量が記録されること');
+
+// 12. 同一ツール呼び出しの反復防止
+$repeatLlm = new class implements ChatModelInterface {
+    public function complete(array $messages, string $model, array $options = []): array
+    {
+        $message = ['role' => 'assistant', 'content' => '', 'tool_calls' => agentToolCall('datetime_now', [])];
+        return ['content' => '', 'usage' => [], 'model' => $model, 'id' => 'x', 'raw' => ['choices' => [['message' => $message]]]];
+    }
+    public function stream(array $messages, string $model, callable $onDelta, array $options = []): array
+    {
+        return $this->complete($messages, $model, $options);
+    }
+};
+[$repeatChat, $repeatAgent] = makeChatStack($pdo, $repeatLlm);
+$r = $repeatChat->sendReply($userId, null, '反復テスト', $repeatAgent);
+check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了できませんでした'), 'チャットでも反復ループが中断されること');
 
 echo "All tests passed.\n";

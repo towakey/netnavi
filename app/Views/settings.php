@@ -86,7 +86,8 @@
                                 data-display-name="<?= e($availableModel['name']) ?>"
                                 data-input-cost="<?= e($availableModel['input_cost_per_1m']) ?>"
                                 data-output-cost="<?= e($availableModel['output_cost_per_1m']) ?>"
-                                data-is-free="<?= !empty($availableModel['is_free']) ? '1' : '0' ?>">
+                                data-is-free="<?= !empty($availableModel['is_free']) ? '1' : '0' ?>"
+                                <?= ($availableModel['supports_tools'] ?? null) !== null ? 'data-supports-tools="' . ($availableModel['supports_tools'] ? '1' : '0') . '"' : '' ?>>
                             <?= e(str_limit($availableModel['name'] . ' — ' . $availableModel['id'], 100)) ?>
                         </option>
                     <?php endforeach; ?>
@@ -128,6 +129,7 @@
                                                     data-input-cost="<?= e($currentAvailableModel['input_cost_per_1m']) ?>"
                                                     data-output-cost="<?= e($currentAvailableModel['output_cost_per_1m']) ?>"
                                                     data-is-free="<?= !empty($currentAvailableModel['is_free']) ? '1' : '0' ?>"
+                                                    <?= ($currentAvailableModel['supports_tools'] ?? null) !== null ? 'data-supports-tools="' . ($currentAvailableModel['supports_tools'] ? '1' : '0') . '"' : '' ?>
                                                     selected>
                                                 <?= e(str_limit($currentAvailableModel['name'] . ' — ' . $currentAvailableModel['id'], 100)) ?>
                                             </option>
@@ -135,6 +137,7 @@
                                             <option value="<?= e($model['model_id']) ?>" data-custom="1" selected><?= e($model['model_id']) ?>（現在値）</option>
                                         <?php endif; ?>
                                     </select>
+                                    <span class="tool-support-badge" data-tool-badge></span>
                                 <?php endif; ?>
                             </td>
                             <td class="cost-inputs">
