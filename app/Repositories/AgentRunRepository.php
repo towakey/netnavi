@@ -155,11 +155,11 @@ final class AgentRunRepository
         return $stmt->rowCount() > 0;
     }
 
-    public function addStep(int $runId, int $stepNumber, string $actionType, ?string $toolId, ?array $input, string $status): int
+    public function addStep(int $runId, int $stepNumber, string $actionType, ?string $toolId, ?array $input, string $status, ?string $authzReason = null): int
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO agent_run_steps (agent_run_id, step_number, action_type, tool_id, input_json, status)
-             VALUES (:run_id, :step_number, :action_type, :tool_id, :input_json, :status)'
+            'INSERT INTO agent_run_steps (agent_run_id, step_number, action_type, tool_id, input_json, status, authz_reason)
+             VALUES (:run_id, :step_number, :action_type, :tool_id, :input_json, :status, :authz_reason)'
         );
         $stmt->execute([
             'run_id' => $runId,
@@ -168,6 +168,7 @@ final class AgentRunRepository
             'tool_id' => $toolId,
             'input_json' => $input === null ? null : json_encode($input, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'status' => $status,
+            'authz_reason' => $authzReason,
         ]);
 
         return (int)$this->pdo->lastInsertId();
@@ -205,6 +206,25 @@ final class AgentRunRepository
         $row = $stmt->fetch();
 
         return $row === false ? null : $row;
+    }
+
+    /** @return array<string, string> tool_id => 最終実行日時（このユーザーのみ） */
+    public function lastExecutionByTool(int $userId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT s.tool_id, MAX(s.finished_at) AS last_at
+             FROM agent_run_steps s
+             INNER JOIN agent_runs r ON r.id = s.agent_run_id
+             WHERE r.user_id = :user AND s.tool_id IS NOT NULL AND s.finished_at IS NOT NULL
+             GROUP BY s.tool_id'
+        );
+        $stmt->execute(['user' => $userId]);
+        $map = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $map[(string)$row['tool_id']] = (string)$row['last_at'];
+        }
+
+        return $map;
     }
 
     public function maxStepNumber(int $runId): int

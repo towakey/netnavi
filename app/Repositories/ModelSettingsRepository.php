@@ -43,6 +43,8 @@ final class ModelSettingsRepository
                 input_cost_per_1m = :input_cost,
                 output_cost_per_1m = :output_cost,
                 enabled = :enabled,
+                fallback_model_id = :fallback_model_id,
+                fallback_enabled = :fallback_enabled,
                 updated_at = CURRENT_TIMESTAMP
              WHERE id = :id'
         );
@@ -54,6 +56,8 @@ final class ModelSettingsRepository
             'input_cost' => max(0.0, (float)$data['input_cost_per_1m']),
             'output_cost' => max(0.0, (float)$data['output_cost_per_1m']),
             'enabled' => !empty($data['enabled']) ? 1 : 0,
+            'fallback_model_id' => trim((string)($data['fallback_model_id'] ?? '')) !== '' ? trim((string)($data['fallback_model_id'] ?? '')) : null,
+            'fallback_enabled' => !empty($data['fallback_enabled']) ? 1 : 0,
         ]);
     }
 }

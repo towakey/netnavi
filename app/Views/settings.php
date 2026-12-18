@@ -67,6 +67,34 @@
             <button class="primary-button" type="submit">APIキーを保存</button>
         </form>
 
+        <form class="card" method="post" action="settings.php" autocomplete="off">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="search">
+            <h2>Web検索設定</h2>
+            <p class="muted">検索プロバイダーを選択できます。Brave Search APIを使う場合はAPIキーが必要です。HTML検索はキー不要ですが、検索エンジンの構造変更やブロックで利用できないことがあります。</p>
+            <label>検索プロバイダー
+                <select name="search_provider">
+                    <?php foreach ($searchProviderStatus as $providerInfo): ?>
+                        <option value="<?= e($providerInfo['id']) ?>" <?= $currentSearchProvider === $providerInfo['id'] ? 'selected' : '' ?>>
+                            <?= e($providerInfo['label']) ?><?= $providerInfo['available'] ? '' : '（利用不可）' ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <?php foreach ($searchProviderStatus as $providerInfo): ?>
+                <?php if (!$providerInfo['available']): ?>
+                    <p class="muted"><?= e($providerInfo['label']) ?>: <?= e($providerInfo['reason']) ?></p>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <label>Brave Search APIキー（変更する場合のみ入力・暗号化して保存）
+                <input type="password" name="brave_api_key" minlength="10" maxlength="300" autocomplete="off" placeholder="BSA...">
+            </label>
+            <div class="settings-actions">
+                <button class="secondary-button" type="submit">検索設定を保存</button>
+                <button class="secondary-button" type="submit" name="clear_brave_key" value="1" formnovalidate>Braveキーを削除</button>
+            </div>
+        </form>
+
         <form class="card" method="post" action="settings.php">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="models">
@@ -102,6 +130,7 @@
                         <th>Model ID</th>
                         <th>単価 In/Out</th>
                         <th>状態</th>
+                        <th>フォールバック</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -147,6 +176,11 @@
                             <td class="check-column">
                                 <label><input type="checkbox" name="models[<?= e($model['id']) ?>][is_free]" <?= !empty($model['is_free']) ? 'checked' : '' ?>> 無料</label>
                                 <label><input type="checkbox" name="models[<?= e($model['id']) ?>][enabled]" <?= !empty($model['enabled']) ? 'checked' : '' ?>> 有効</label>
+                            </td>
+                            <td>
+                                <input type="text" class="fallback-input" name="models[<?= e($model['id']) ?>][fallback_model_id]" value="<?= e((string)($model['fallback_model_id'] ?? '')) ?>" placeholder="例: openrouter/free">
+                                <label><input type="checkbox" name="models[<?= e($model['id']) ?>][fallback_enabled]" <?= !empty($model['fallback_enabled']) ? 'checked' : '' ?>> 有効</label>
+                                <div class="muted fallback-hint">429等で失敗時に切替（カンマ区切りで複数可）</div>
                             </td>
                         </tr>
                     <?php endforeach; ?>

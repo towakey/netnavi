@@ -45,6 +45,11 @@ final class MemorySaveTool implements ToolInterface
         return 'safe';
     }
 
+    public function dangerous(): bool
+    {
+        return false;
+    }
+
     public function execute(array $input, int $userId): array
     {
         $category = strtolower(trim((string)$input['category']));

@@ -31,6 +31,12 @@ final class ToolService
     }
 
     /** @return array<string, ToolInterface> 有効なツール */
+    /** @return array<string, ToolInterface> 登録済み全ツール（無効含む） */
+    public function allTools(): array
+    {
+        return $this->tools;
+    }
+
     public function enabledTools(): array
     {
         $enabledMap = $this->repository->enabledMap();

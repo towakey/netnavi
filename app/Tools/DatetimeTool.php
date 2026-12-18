@@ -31,6 +31,11 @@ final class DatetimeTool implements ToolInterface
         return 'safe';
     }
 
+    public function dangerous(): bool
+    {
+        return false;
+    }
+
     public function execute(array $input, int $userId): array
     {
         $weekdays = ['日', '月', '火', '水', '木', '金', '土'];

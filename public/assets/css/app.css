@@ -652,6 +652,11 @@ label {
     background: rgba(60, 220, 130, 0.07);
 }
 
+.tool-event.notice .tool-event-label::before {
+    content: "BB";
+    color: #8a8f98;
+}
+
 .tool-event.failed {
     border-color: rgba(255, 90, 90, 0.5);
     background: rgba(255, 90, 90, 0.07);
@@ -1533,4 +1538,12 @@ input[type="checkbox"] {
 .tool-support-badge.unsupported {
     color: var(--red);
     border: 1px solid rgba(255, 90, 90, 0.5);
+}
+
+.fallback-input {
+    width: 180px;
+}
+
+.fallback-hint {
+    font-size: 0.75rem;
 }

@@ -20,7 +20,8 @@ final class McpService
         private readonly ToolRepository $tools,
         private readonly SystemSettingRepository $settings,
         private readonly SecretManager $secrets,
-        ?callable $clientFactory = null
+        ?callable $clientFactory = null,
+        private readonly ?PermissionManager $permissions = null
     ) {
         $this->clientFactory = $clientFactory;
     }
@@ -99,6 +100,10 @@ final class McpService
             $key = self::toolKey($serverId, $remoteName);
             $seenKeys[] = $key;
             $schema = is_array($tool['inputSchema'] ?? null) ? $tool['inputSchema'] : ['type' => 'object', 'properties' => new \stdClass(), 'required' => []];
+            if (is_array($tool['annotations'] ?? null) && $tool['annotations'] !== []) {
+                // 権限判定のメタデータ。プロキシ構築時に取り出し、LLMへは渡さない。
+                $schema['x-mcp-annotations'] = $tool['annotations'];
+            }
             $schemaJson = json_encode($schema, JSON_UNESCAPED_UNICODE);
             $description = mb_substr(trim((string)($tool['description'] ?? 'MCPツール')), 0, 500);
 
@@ -113,6 +118,10 @@ final class McpService
             if ($existing === null) {
                 $this->tools->insertMcp($params);
             } else {
+                // 定義（入力スキーマ・アノテーション）が変わった場合、過去の許可は信頼できないため失効させる
+                if ((string)($existing['input_schema_json'] ?? '') !== $params['schema'] && $this->permissions !== null) {
+                    $this->permissions->revokeForTools([$key]);
+                }
                 $this->tools->updateMcp($params);
             }
             $synced[] = ['key' => $key, 'name' => $remoteName];
@@ -135,6 +144,16 @@ final class McpService
         $server = $this->servers->find($serverId);
         if ($server === null) {
             throw new \InvalidArgumentException('サーバーが見つかりません。');
+        }
+        // サーバー削除時はツール権限も失効させる（再登録時に引き継がない）
+        if ($this->permissions !== null) {
+            $keys = [];
+            foreach ($this->tools->all() as $row) {
+                if ($row['implementation_type'] === 'mcp' && str_starts_with((string)$row['implementation_ref'], $serverId . ':')) {
+                    $keys[] = (string)$row['tool_key'];
+                }
+            }
+            $this->permissions->revokeForTools($keys);
         }
         $this->tools->deleteMcpForServer($serverId);
         if ((string)$server['auth_secret_ref'] !== '' && (string)$server['auth_secret_ref'] !== 'pending') {
@@ -172,15 +191,21 @@ final class McpService
                 continue;
             }
             $schema = json_decode((string)$row['input_schema_json'], true);
+            if (!is_array($schema)) {
+                $schema = ['type' => 'object', 'properties' => new \stdClass(), 'required' => []];
+            }
+            $annotations = is_array($schema['x-mcp-annotations'] ?? null) ? $schema['x-mcp-annotations'] : [];
+            unset($schema['x-mcp-annotations']);
             $proxies[] = new McpProxyTool(
                 (string)$row['tool_key'],
                 $remoteName,
                 (string)$row['name'],
                 (string)$row['description'],
-                is_array($schema) ? $schema : ['type' => 'object', 'properties' => new \stdClass(), 'required' => []],
+                $schema,
                 (string)$server['endpoint'],
                 $this->tokenFor($server),
-                $this->clientFactory !== null ? fn (): McpClient => $this->clientFor($server) : null
+                $this->clientFactory !== null ? fn (): McpClient => $this->clientFor($server) : null,
+                $annotations
             );
         }
 

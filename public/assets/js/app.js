@@ -132,12 +132,23 @@
                 .join(' / ');
         };
 
+        const authzLabels = {
+            always: '常時許可',
+            session: 'セッション許可',
+            default_allow: '自動実行',
+        };
+
         const appendToolStatus = (event) => {
             const el = document.createElement('div');
             el.className = 'tool-event running';
             const label = document.createElement('span');
             label.className = 'tool-event-label';
             label.textContent = `ツール実行中: ${event.name || event.tool}`;
+            // 承認なしで自動実行された場合はその理由を表示する
+            if (!event.approved && event.authz && authzLabels[event.authz]) {
+                label.textContent += `（${authzLabels[event.authz]}）`;
+                label.dataset.authzSuffix = `（${authzLabels[event.authz]}）`;
+            }
             const detail = document.createElement('small');
             detail.className = 'tool-event-detail';
             detail.textContent = summarizeInput(event.input);
@@ -145,6 +156,19 @@
             messageList.appendChild(el);
             toolStatusQueue.push(el);
             scrollToEnd();
+        };
+
+        // リトライやモデル切替を一時的なステータス行として表示する
+        const appendNotice = (text, cls) => {
+            const el = document.createElement('div');
+            el.className = `tool-event ${cls || 'notice'}`;
+            const label = document.createElement('span');
+            label.className = 'tool-event-label';
+            label.textContent = text;
+            el.append(label);
+            messageList.appendChild(el);
+            scrollToEnd();
+            return el;
         };
 
         const updateToolStatus = (event) => {
@@ -156,7 +180,9 @@
             el.classList.add(event.status === 'success' ? 'success' : 'failed');
             const label = el.querySelector('.tool-event-label');
             if (label) {
-                label.textContent = `${event.name || event.tool}: ${event.status === 'success' ? '完了' : '失敗'}`;
+                // 自動実行の理由（常時許可等）が付いていれば完了表示にも引き継ぐ
+                const suffix = label.dataset.authzSuffix || '';
+                label.textContent = `${event.name || event.tool}: ${event.status === 'success' ? '完了' : '失敗'}${suffix}`;
             }
         };
 
@@ -270,7 +296,9 @@
             const title = document.createElement('h3');
             title.textContent = 'ツール実行の承認待ち';
             const description = document.createElement('p');
-            description.textContent = 'NETNAVIが以下の操作を実行しようとしています。内容を確認してください。';
+            description.textContent = event.dangerous
+                ? 'これは取り消しが困難または重大な副作用を持つ可能性のある操作です（強制確認）。内容を十分に確認してください。'
+                : 'NETNAVIが以下の操作を実行しようとしています。内容を確認してください。';
             const toolLine = document.createElement('p');
             const toolCode = document.createElement('code');
             toolCode.textContent = event.tool;
@@ -318,6 +346,14 @@
             }
             if (event.type === 'approval_wait') {
                 showApprovalCard(event, assistantBody);
+                return;
+            }
+            if (event.type === 'llm_retry') {
+                appendNotice(`LLMリトライ中…（${event.attempt || '?'}回目）`);
+                return;
+            }
+            if (event.type === 'model_switch') {
+                appendNotice(`モデルを切り替えました: ${event.from || ''} → ${event.to || ''}（料金体系が異なる場合があります）`);
                 return;
             }
             if (event.type === 'done') {

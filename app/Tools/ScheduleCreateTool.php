@@ -51,6 +51,11 @@ final class ScheduleCreateTool implements ToolInterface
         return 'approval';
     }
 
+    public function dangerous(): bool
+    {
+        return false;
+    }
+
     public function execute(array $input, int $userId): array
     {
         $data = $this->service->input([

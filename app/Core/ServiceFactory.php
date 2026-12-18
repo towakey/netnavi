@@ -13,6 +13,7 @@ use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
 use App\Repositories\NotificationRepository;
+use App\Repositories\PermissionRepository;
 use App\Repositories\PersonalityRepository;
 use App\Repositories\ScheduleRepository;
 use App\Repositories\ScheduledTaskRepository;
@@ -20,6 +21,8 @@ use App\Repositories\SkillRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\ToolRepository;
 use App\Repositories\UserRepository;
+use App\Search\BraveSearchProvider;
+use App\Search\HtmlSearchProvider;
 use App\Services\AgentService;
 use App\Services\ConversationService;
 use App\Services\MarketplaceService;
@@ -27,8 +30,11 @@ use App\Services\McpService;
 use App\Services\MemoryService;
 use App\Services\NotificationService;
 use App\Services\OpenRouterService;
+use App\Services\PermissionManager;
 use App\Services\SchedulerService;
 use App\Services\ScheduleService;
+use App\Services\SearchService;
+use App\Services\PageFetcher;
 use App\Services\SecretManager;
 use App\Services\SkillLoader;
 use App\Services\SkillService;
@@ -110,6 +116,33 @@ final class ServiceFactory
         );
     }
 
+    public static function searchService(App $app): SearchService
+    {
+        $settings = new SystemSettingRepository($app->db());
+        $braveKey = '';
+        $encrypted = $settings->get('brave_api_key_encrypted', '');
+        if ($encrypted !== '') {
+            try {
+                $decrypted = self::secretManager($app)->decrypt($encrypted);
+                if (is_string($decrypted)) {
+                    $braveKey = $decrypted;
+                }
+            } catch (\Throwable $e) {
+                $app->logger()->error('brave api key decrypt failed', ['error' => $e->getMessage()]);
+            }
+        }
+        $default = $settings->get('search_provider', 'html');
+
+        return new SearchService(
+            [
+                'html' => new HtmlSearchProvider(),
+                'brave' => new BraveSearchProvider($braveKey),
+            ],
+            in_array($default, ['html', 'brave'], true) ? $default : 'html',
+            new PageFetcher()
+        );
+    }
+
     public static function toolService(App $app): ToolService
     {
         $memories = new MemoryRepository($app->db());
@@ -121,7 +154,7 @@ final class ServiceFactory
             new MemorySaveTool($memories),
             new ScheduleSearchTool($schedules),
             new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
-            new WebSearchTool(),
+            new WebSearchTool(self::searchService($app)),
         ];
         foreach (self::mcpService($app)->proxies() as $proxy) {
             $tools[] = $proxy;
@@ -139,7 +172,17 @@ final class ServiceFactory
             new McpServerRepository($app->db()),
             new ToolRepository($app->db()),
             new SystemSettingRepository($app->db()),
-            self::secretManager($app)
+            self::secretManager($app),
+            null,
+            self::permissionManager($app)
+        );
+    }
+
+    public static function permissionManager(App $app): PermissionManager
+    {
+        return new PermissionManager(
+            new PermissionRepository($app->db()),
+            new ToolRepository($app->db())
         );
     }
 
@@ -168,7 +211,8 @@ final class ServiceFactory
             (int)$app->config('agent.max_steps', 8),
             (int)$app->config('agent.time_budget_seconds', 100),
             new MessageRepository($app->db()),
-            (int)$app->config('chat.history_limit', 30)
+            (int)$app->config('chat.history_limit', 30),
+            self::permissionManager($app)
         );
     }
 
@@ -180,6 +224,7 @@ final class ServiceFactory
     public static function openRouterConfig(App $app): array
     {
         $config = $app->config('openrouter', []);
+        $config['cache_dir'] = $app->root('storage/cache');
         $encrypted = (new SystemSettingRepository($app->db()))->get('openrouter_api_key_encrypted', '');
         if ($encrypted !== '') {
             try {

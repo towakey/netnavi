@@ -85,11 +85,21 @@ final class MemoryService
             ['role' => 'user', 'content' => $transcript],
         ];
 
+        // 記憶抽出はツールを使わないので、フォールバックモデルは無条件で利用できる
+        $options = [
+            'temperature' => 0.1,
+            'max_tokens' => 900,
+        ];
+        if ((int)($model['fallback_enabled'] ?? 0) === 1 && trim((string)($model['fallback_model_id'] ?? '')) !== '') {
+            $fallbacks = array_values(array_filter(array_map('trim', explode(',', (string)$model['fallback_model_id'])), fn ($m) => $m !== '' && $m !== (string)$model['model_id']));
+            if ($fallbacks !== []) {
+                $options['_fallback_models'] = array_slice($fallbacks, 0, 3);
+                $options['_max_switches'] = count($fallbacks);
+            }
+        }
+
         try {
-            $response = $this->llm->complete($messages, (string)$model['model_id'], [
-                'temperature' => 0.1,
-                'max_tokens' => 900,
-            ]);
+            $response = $this->llm->complete($messages, (string)$model['model_id'], $options);
         } catch (\Throwable $e) {
             $this->recordError($userId, $conversationId, $sourceMessageId, (string)$model['model_id'], $e);
             throw $e;

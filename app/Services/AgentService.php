@@ -32,7 +32,8 @@ final class AgentService
         private readonly int $maxSteps = 8,
         private readonly int $timeBudgetSeconds = 100,
         private readonly ?MessageRepository $messages = null,
-        private readonly int $chatHistoryLimit = 30
+        private readonly int $chatHistoryLimit = 30,
+        private readonly PermissionManager $permissions
     ) {
     }
 
@@ -112,6 +113,12 @@ final class AgentService
             }
             $input = json_decode((string)$acquired['input_json'], true);
             $key = (string)$acquired['tool_id'];
+            // 承認時点で、sessionモードのツールは同一スコープ内で以後自動実行になる
+            $toolObjForGrant = $this->tools->enabledTools()[$key] ?? null;
+            if ($toolObjForGrant !== null) {
+                [$scopeType, $scopeId] = $this->scopeFor($run);
+                $this->permissions->recordApprovalGrant($userId, $toolObjForGrant, $scopeType, $scopeId);
+            }
             $this->emit($onEvent, ['type' => 'tool_start', 'tool' => $key, 'name' => $this->tools->describe($key)['name'], 'input' => is_array($input) ? $input : [], 'approved' => true]);
             try {
                 $output = $this->tools->execute($key, is_array($input) ? $input : [], $userId);
@@ -141,6 +148,16 @@ final class AgentService
         }
     }
 
+    /** セッション許可の適用範囲。チャットは会話単位、手動Agentは実行単位で管理する。 */
+    private function scopeFor(array $run): array
+    {
+        if ($run['trigger_type'] === 'chat' && !empty($run['conversation_id'])) {
+            return ['conv', (string)$run['conversation_id']];
+        }
+
+        return ['run', (string)$run['id']];
+    }
+
     public function loop(int $userId, array $run, float $startedAt, ?callable $onEvent = null): array
     {
         $runId = (int)$run['id'];
@@ -164,7 +181,7 @@ final class AgentService
                     return $this->runs->findForUser($runId, $userId);
                 }
 
-                $response = $this->complete($userId, $messages, (string)$model['model_id'], $toolsPayload, $model, $isChat);
+                $response = $this->complete($userId, $messages, (string)$model['model_id'], $toolsPayload, $model, $isChat, $onEvent);
                 $message = is_array($response['raw']['choices'][0]['message'] ?? null)
                     ? $response['raw']['choices'][0]['message']
                     : [];
@@ -204,8 +221,15 @@ final class AgentService
                         continue;
                     }
 
-                    if ($this->tools->requiresApproval($key)) {
-                        $stepId = $this->runs->addStep($runId, $stepNumber, 'tool_call', $key, $arguments, 'pending');
+                    $toolObj = $this->tools->enabledTools()[$key] ?? null;
+                    [$scopeType, $scopeId] = $this->scopeFor($run);
+                    // 権限判定はPermissionManagerに集約する。ツール未定義なら安全側で毎回確認。
+                    $verdict = $toolObj !== null
+                        ? $this->permissions->decide($userId, $toolObj, $scopeType, $scopeId)
+                        : ['decision' => 'ask', 'reason' => 'approval', 'dangerous' => false, 'mode' => 'ask'];
+
+                    if ($verdict['decision'] === 'ask') {
+                        $stepId = $this->runs->addStep($runId, $stepNumber, 'tool_call', $key, $arguments, 'pending', $verdict['reason']);
                         $this->runs->setWaitingApproval($runId, self::APPROVAL_TTL_SECONDS);
                         $this->emit($onEvent, [
                             'type' => 'approval_wait',
@@ -214,6 +238,8 @@ final class AgentService
                             'tool' => $key,
                             'name' => $this->tools->describe($key)['name'],
                             'input' => $arguments,
+                            'dangerous' => $verdict['dangerous'],
+                            'authz' => $verdict['reason'],
                         ]);
                         return $this->runs->findForUser($runId, $userId);
                     }
@@ -225,8 +251,8 @@ final class AgentService
                     $toolExecutions++;
 
                     $toolName = $this->tools->describe($key)['name'];
-                    $this->emit($onEvent, ['type' => 'tool_start', 'tool' => $key, 'name' => $toolName, 'input' => $arguments]);
-                    $stepId = $this->runs->addStep($runId, $stepNumber, 'tool_call', $key, $arguments, 'running');
+                    $this->emit($onEvent, ['type' => 'tool_start', 'tool' => $key, 'name' => $toolName, 'input' => $arguments, 'authz' => $verdict['reason']]);
+                    $stepId = $this->runs->addStep($runId, $stepNumber, 'tool_call', $key, $arguments, 'running', $verdict['reason']);
                     try {
                         $output = $this->tools->execute($key, $arguments, $userId);
                         $this->runs->finishStep($stepId, 'success', $output, null);
@@ -250,7 +276,7 @@ final class AgentService
         } catch (\Throwable $e) {
             $current = $this->runs->findForUser($runId, $userId);
             if ($current !== null && in_array($current['status'], ['running', 'pending'], true)) {
-                $this->runs->fail($runId, $e->getMessage(), (int)$current['current_step']);
+                $this->runs->fail($runId, $this->friendlyError($e), (int)$current['current_step']);
             }
         }
 
@@ -375,19 +401,39 @@ final class AgentService
         return implode("\n", array_filter($base, static fn (string $s): bool => trim($s) !== ''));
     }
 
-    private function complete(int $userId, array $messages, string $modelId, array $toolsPayload, array $model, bool $isChat): array
+    private function complete(int $userId, array $messages, string $modelId, array $toolsPayload, array $model, bool $isChat, ?callable $onEvent = null): array
     {
         $purpose = $isChat ? 'chat' : 'agent';
         $options = $toolsPayload === [] ? [] : ['tools' => $toolsPayload, 'tool_choice' => 'auto'];
+
+        // リトライ・モデル切替の進行をUIへ通知する
+        if ($onEvent !== null) {
+            $options['_on_event'] = function (array $event) use ($onEvent): void {
+                if (($event['type'] ?? '') === 'retry') {
+                    $this->emit($onEvent, ['type' => 'llm_retry', 'model' => $event['model'] ?? '', 'attempt' => $event['attempt'] ?? 0, 'kind' => $event['kind'] ?? '']);
+                } elseif (($event['type'] ?? '') === 'model_switch') {
+                    $this->emit($onEvent, ['type' => 'model_switch', 'from' => $event['from'] ?? '', 'to' => $event['to'] ?? '']);
+                }
+            };
+        }
+
+        // フォールバックモデルチェーン。Tool Calling利用時はツール対応が確認できるモデルのみ対象とする
+        $fallbacks = $this->fallbackChain($model, $toolsPayload !== []);
+        if ($fallbacks !== []) {
+            $options['_fallback_models'] = $fallbacks;
+            $options['_max_switches'] = count($fallbacks);
+        }
+
         $usedFallback = false;
         try {
             $response = $this->llm->complete($messages, $modelId, $options);
         } catch (\Throwable $e) {
             // Tool Calling非対応モデルと思われるエラーでは、ツールなしで1回だけフォールバックする。
-            if ($options !== [] && $this->isToolUnsupportedError($e)) {
+            if ($options !== [] && $toolsPayload !== [] && $this->isToolUnsupportedError($e)) {
                 $usedFallback = true;
+                unset($options['tools'], $options['tool_choice']);
                 try {
-                    $response = $this->llm->complete($messages, $modelId, []);
+                    $response = $this->llm->complete($messages, $modelId, $options);
                 } catch (\Throwable $retryError) {
                     $this->recordUsageError($userId, $purpose, $modelId, $retryError);
                     throw $retryError;
@@ -412,11 +458,21 @@ final class AgentService
             $source = 'estimated';
         }
         if ($cost === null) {
+            // フォールバックで実モデルが変わった場合は、そのモデルの価格で計算する
+            $actualModel = (string)($response['model'] ?? $modelId);
+            [$inputRate, $outputRate] = $this->ratesForModel($actualModel, $model);
             $cost = round(
-                ((float)$model['input_cost_per_1m'] / 1_000_000) * $promptTokens
-                + ((float)$model['output_cost_per_1m'] / 1_000_000) * $completionTokens,
+                ($inputRate / 1_000_000) * $promptTokens
+                + ($outputRate / 1_000_000) * $completionTokens,
                 8
             );
+        }
+        $meta = [
+            'fallback_used' => !empty($response['fallback_used']),
+            'retries' => (int)($response['retries'] ?? 0),
+        ];
+        if (!empty($response['fallback_used'])) {
+            $meta['requested_model'] = (string)($response['requested_model'] ?? $modelId);
         }
         $this->usage->create([
             'user_id' => $userId,
@@ -429,9 +485,90 @@ final class AgentService
             'estimated_cost' => $cost,
             'usage_source' => $source,
             'status' => 'success',
+            'retry_count' => (int)($response['retries'] ?? 0),
+            'meta' => $meta,
         ]);
 
         return $response;
+    }
+
+    /** モデル設定行からフォールバックチェーンを構築する。$needsToolsがtrueならツール対応確認済みのモデルのみ。 */
+    private function fallbackChain(array $model, bool $needsTools): array
+    {
+        if ((int)($model['fallback_enabled'] ?? 0) !== 1) {
+            return [];
+        }
+        $raw = trim((string)($model['fallback_model_id'] ?? ''));
+        if ($raw === '') {
+            return [];
+        }
+        $mainId = (string)($model['model_id'] ?? '');
+        $chain = [];
+        foreach (explode(',', $raw) as $candidate) {
+            $candidate = trim($candidate);
+            if ($candidate === '' || $candidate === $mainId || in_array($candidate, $chain, true)) {
+                continue;
+            }
+            if ($needsTools) {
+                $supports = $this->catalogSupportsTools($candidate);
+                // ツール非対応と分かっているモデルには切り替えない。不明(null)は許容し、失敗時は次へ進む
+                if ($supports === false) {
+                    continue;
+                }
+            }
+            $chain[] = $candidate;
+        }
+
+        return array_slice($chain, 0, 3);
+    }
+
+    /** モデルの単価を返す。カタログキャッシュに無ければ設定行の値を使う。 */
+    private function ratesForModel(string $modelId, array $fallbackRow): array
+    {
+        if ($modelId !== (string)($fallbackRow['model_id'] ?? '')) {
+            foreach ($this->catalogModels() as $row) {
+                if ((string)($row['id'] ?? '') === $modelId) {
+                    return [(float)($row['input_cost_per_1m'] ?? 0), (float)($row['output_cost_per_1m'] ?? 0)];
+                }
+            }
+        }
+
+        return [(float)$fallbackRow['input_cost_per_1m'], (float)$fallbackRow['output_cost_per_1m']];
+    }
+
+    private function catalogSupportsTools(string $modelId): ?bool
+    {
+        foreach ($this->catalogModels() as $row) {
+            if ((string)($row['id'] ?? '') === $modelId) {
+                return isset($row['supports_tools']) ? ($row['supports_tools'] === null ? null : (bool)$row['supports_tools']) : null;
+            }
+        }
+
+        return null;
+    }
+
+    /** OpenRouterモデルカタログのキャッシュ（Settingsが6時間キャッシュするものと同じファイル） */
+    private function catalogModels(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $cache = [];
+        $paths = [
+            dirname(__DIR__, 2) . '/storage/cache/openrouter-models-v2.json',
+        ];
+        foreach ($paths as $path) {
+            if (is_file($path)) {
+                $decoded = json_decode((string)file_get_contents($path), true);
+                if (is_array($decoded) && is_array($decoded['models'] ?? null)) {
+                    $cache = $decoded['models'];
+                }
+                break;
+            }
+        }
+
+        return $cache;
     }
 
     private function isToolUnsupportedError(\Throwable $e): bool
@@ -445,16 +582,43 @@ final class AgentService
     private function recordUsageError(int $userId, string $purpose, string $modelId, \Throwable $e): void
     {
         try {
+            $meta = [];
+            if ($e instanceof OpenRouterException) {
+                // 分類情報（HTTPステータス・provider・Retry-After等。認証情報は含まない）
+                $meta = $e->describe();
+            }
             $this->usage->create([
                 'user_id' => $userId,
                 'purpose' => $purpose,
                 'requested_model_id' => $modelId,
                 'status' => 'error',
                 'error_message' => $e->getMessage(),
+                'meta' => $meta,
                 'usage_source' => 'api',
             ]);
         } catch (\Throwable) {
         }
+    }
+
+    /** エラー分類を先頭に付けた、ユーザー向けの分かりやすいエラーメッセージを返す */
+    private function friendlyError(\Throwable $e): string
+    {
+        if (!$e instanceof OpenRouterException) {
+            return $e->getMessage();
+        }
+        $labels = [
+            OpenRouterException::KIND_RATE_LIMIT_UPSTREAM => 'モデル提供元のレート制限',
+            OpenRouterException::KIND_RATE_LIMIT_OPENROUTER => 'OpenRouterのレート制限',
+            OpenRouterException::KIND_PROVIDER_UNAVAILABLE => 'モデル提供元の一時的な障害',
+            OpenRouterException::KIND_AUTH => 'APIキー・認証エラー',
+            OpenRouterException::KIND_INSUFFICIENT_BALANCE => '残高・利用枠不足',
+            OpenRouterException::KIND_BAD_REQUEST => 'リクエスト形式エラー',
+            OpenRouterException::KIND_MODEL_UNSUPPORTED => 'モデル非対応',
+            OpenRouterException::KIND_CONNECTION => '接続エラー',
+        ];
+        $label = $labels[$e->kind] ?? 'APIエラー';
+
+        return '[' . $label . '] ' . $e->getMessage();
     }
 
     private function summarizeOutput(array $output): string

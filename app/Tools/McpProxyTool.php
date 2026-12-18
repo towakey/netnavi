@@ -19,7 +19,8 @@ final class McpProxyTool implements ToolInterface
         private readonly array $schema,
         private readonly string $endpoint,
         private readonly ?string $token,
-        ?callable $clientFactory = null
+        ?callable $clientFactory = null,
+        private readonly array $annotations = []
     ) {
         $this->clientFactory = $clientFactory;
     }
@@ -47,6 +48,26 @@ final class McpProxyTool implements ToolInterface
     public function permissionLevel(): string
     {
         return 'approval';
+    }
+
+    public function dangerous(): bool
+    {
+        // MCPアノテーションを優先し、無ければ名前ベースのポリシーで判定する。
+        if (($this->annotations['readOnlyHint'] ?? false) === true) {
+            return false;
+        }
+        if (($this->annotations['destructiveHint'] ?? false) === true) {
+            return true;
+        }
+        // 危険操作を示す動詞。外部サービスへの登録・変更・削除・送信・決済・コード実行を対象とする。
+        static $verbs = [
+            'delete', 'remove', 'send', 'publish', 'purchase', 'pay', 'payment', 'checkout',
+            'exec', 'execute', 'eval', 'run', 'write', 'update', 'create', 'drop', 'insert',
+            'modify', 'grant', 'revoke', 'admin', 'upload', 'post',
+        ];
+        $parts = preg_split('/[^a-z0-9]+/i', strtolower($this->remoteName)) ?: [];
+
+        return count(array_intersect($parts, $verbs)) > 0;
     }
 
     public function execute(array $input, int $userId): array

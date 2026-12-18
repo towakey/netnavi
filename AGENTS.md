@@ -27,7 +27,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - Skill Centerの権限は将来のTool実行のためのメタデータで、現在はスクリプトや外部操作を自動実行しない
 - 有効スキルだけがチャットへ注入される。関連度判定はTool Calling実装までのローカル実装
 - MarketplaceはGitHubリポジトリ（既定 `anthropics/skills`、env `MARKETPLACE_REPOS`で追加）を検索し、プレビュー確認後にインストールする。`storage/skills/`はデプロイ対象外なので本番では個別にインストールが必要
-- MCPはStreamable HTTPのみ対応。ツールは`mcp_<server>_<tool>`キーで同期され常に承認必須。トークンはsystem_settingsへ暗号化保存
+- MCPはStreamable HTTPのみ対応。ツールは`mcp_<server>_<tool>`キーで同期され、権限はツール単位でPermissionManagerが管理する（既定は毎回確認）。トークンはsystem_settingsへ暗号化保存
 
 ## Schedule / Cron
 
@@ -35,6 +35,15 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - `php cron/run.php --limit=20 --worker=local` で定期タスクを手動実行できる。本番Cron設定はさくらコントロールパネル側で行う
 - Cronは `storage/cache/cron.lock` のファイルロックと `scheduled_tasks` の条件付きUPDATEで二重実行を防ぐ
 - 予定確認タスクはユーザーごとに `schedule_morning_digest`（07:30）と `schedule_tomorrow_digest`（20:00）を自動登録し、Web通知を作成する
+
+## 権限・検索・LLM耐性
+
+- ツール権限は3モード（毎回確認/セッション中のみ許可/常時許可）で`tool_permissions`に永続化。セッション許可の実体はPHPセッション内の`tool_session_grants`で会話/実行スコープ単位。判定は`PermissionManager::decide`に集約し、AgentServiceは必ずこれを経由する
+- `ToolInterface::dangerous()`がtrueのツール（MCPはアノテーション`destructiveHint`または名前ベースのポリシーで判定）は常時許可でも毎回確認を強制。権限変更は認証+CSRF済みのAgentControllerのみが行い、AIからは変更できない
+- MCPツールの定義変更（スキーマ/アノテーション）はハッシュ不一致で権限が自動失効し、サーバー削除時は全権限を除去する
+- Web検索は`SearchProviderInterface`経由（html=DuckDuckGo/Bing、brave=要APIキー）。`SearchService`が関連性を日本語バイグラム被覆率で採点し、閾値未満はLLMへ渡さない（「有効な検索結果なし」を返す）。`PageFetcher`はSSRF防御（IPピン留め・プライベート拒否・リダイレクト毎検証）つきで本文を取得し、地域/日付不一致と情報源間の数値矛盾を検出する
+- OpenRouterのエラーは`OpenRouterException`で分類（上流/OpenRouter429、認証、残高、混雑等）。リトライはRetry-After優先+指数バックオフ（最大3回・1回の待機は15秒上限）。429連続失敗でモデルごとにクールダウン。`storage/cache/openrouter.lock`で同時リクエストを直列化
+- フォールバックは`model_settings.fallback_model_id`（カンマ区切り可）+`fallback_enabled`で設定し、`_fallback_models`制御キーでOpenRouterServiceがチェーン実行する。切替は有限で、同一モデルは繰り返さない。Tool使用中はカタログでツール対応が確認できるモデルのみ切替先にする。実モデルの価格でコスト計算し、`api_usage.retry_count`/`meta_json`に記録する
 
 ## Agent / Tool
 
@@ -45,7 +54,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。空のargumentsは `[]` ではなく `{}` として送る（厳格なプロバイダ対策）
 - 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
 - ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する
-- Web検索はDuckDuckGo lite → Bingのフォールバックチェーン。無料HTML検索なのでエンジン側の構造変更・IPブロックで壊れ得る。モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
+- モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
 
 ## セキュリティ
 

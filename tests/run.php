@@ -27,10 +27,16 @@ use App\Repositories\ScheduleRepository;
 use App\Repositories\ScheduledTaskRepository;
 use App\Repositories\AgentRunRepository;
 use App\Repositories\SkillRepository;
+use App\Repositories\PermissionRepository;
 use App\Repositories\ToolRepository;
 use App\Repositories\UserRepository;
 use App\Services\ConversationService;
 use App\Services\MemoryService;
+use App\Services\PermissionManager;
+use App\Services\SearchService;
+use App\Services\PageFetcher;
+use App\Services\OpenRouterException;
+use App\Services\OpenRouterService;
 use App\Services\NotificationService;
 use App\Services\SchedulerService;
 use App\Services\AgentService;
@@ -49,6 +55,7 @@ use App\Tools\MemorySaveTool;
 use App\Tools\MemorySearchTool;
 use App\Tools\ScheduleCreateTool;
 use App\Tools\ScheduleSearchTool;
+use App\Tools\McpProxyTool;
 use App\Tools\WebSearchTool;
 
 function check(bool $condition, string $message): void
@@ -103,7 +110,8 @@ function makeChatStack(PDO $pdo, ChatModelInterface $llm, ?MemoryService $memory
         $maxSteps,
         100,
         new MessageRepository($pdo),
-        30
+        30,
+        new PermissionManager(new PermissionRepository($pdo), new ToolRepository($pdo))
     );
     $chat = new ConversationService(
         $pdo,
@@ -494,7 +502,10 @@ $agent = new AgentService(
     null,
     null,
     8,
-    100
+    100,
+    null,
+    30,
+    new PermissionManager(new PermissionRepository($pdo), new ToolRepository($pdo))
 );
 
 // 承認フロー: safe -> approval -> approve -> complete
@@ -547,7 +558,7 @@ $scriptedLlmAlwaysTool = new class implements ChatModelInterface {
         return $this->complete($messages, $model, $options);
     }
 };
-$loopAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlmAlwaysTool, $personalities, null, null, 5, 100);
+$loopAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlmAlwaysTool, $personalities, null, null, 5, 100, null, 30, new PermissionManager(new PermissionRepository($pdo), new ToolRepository($pdo)));
 $run = $loopAgent->start($userId, '無限ループテスト');
 check($run['status'] === 'failed', '無限ループが中断されること');
 check(str_contains((string)$run['error_message'], '繰り返') || str_contains((string)$run['error_message'], '最大ステップ数'), '反復または最大ステップ数で中断されること');
@@ -1095,5 +1106,550 @@ $repeatLlm = new class implements ChatModelInterface {
 [$repeatChat, $repeatAgent] = makeChatStack($pdo, $repeatLlm);
 $r = $repeatChat->sendReply($userId, null, '反復テスト', $repeatAgent);
 check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了できませんでした'), 'チャットでも反復ループが中断されること');
+
+
+// ---- 権限管理（PermissionManager） ----
+{
+    $toolRepo = new ToolRepository($pdo);
+    $permRepo = new PermissionRepository($pdo);
+    $permManager = new PermissionManager($permRepo, $toolRepo);
+
+    $toolRepo->insertMcp([
+        'key' => 'mcp_1_get_weather',
+        'name' => 'get_weather',
+        'description' => '天気取得',
+        'schema' => '{"type":"object","properties":{}}',
+        'ref' => '1:get_weather',
+    ]);
+    $toolRepo->insertMcp([
+        'key' => 'mcp_1_delete_schedule',
+        'name' => 'delete_schedule',
+        'description' => '予定削除',
+        'schema' => '{"type":"object","properties":{}}',
+        'ref' => '1:delete_schedule',
+    ]);
+
+    $weatherTool = new McpProxyTool('mcp_1_get_weather', 'get_weather', 'get_weather', 'desc', ['type' => 'object', 'properties' => new stdClass()], 'http://127.0.0.1:9/mcp', null, null);
+    $deleteTool = new McpProxyTool('mcp_1_delete_schedule', 'delete_schedule', 'delete_schedule', 'desc', ['type' => 'object', 'properties' => new stdClass()], 'http://127.0.0.1:9/mcp', null, null);
+    $adminUser = 1;
+
+    check($deleteTool->dangerous() === true, 'MCPツール名にdeleteを含む場合dangerousであること');
+    check($weatherTool->dangerous() === false, 'MCPツール名が安全な場合dangerousでないこと');
+
+    $roTool = new McpProxyTool('mcp_1_get_weather', 'get_weather', 'get_weather', 'desc', ['type' => 'object'], 'http://127.0.0.1:9/mcp', null, null, ['readOnlyHint' => true]);
+    check($roTool->dangerous() === false, 'readOnlyHintアノテーションで強制確認にならないこと');
+    $desTool = new McpProxyTool('mcp_1_get_weather', 'get_weather', 'get_weather', 'desc', ['type' => 'object'], 'http://127.0.0.1:9/mcp', null, null, ['destructiveHint' => true]);
+    check($desTool->dangerous() === true, 'destructiveHintアノテーションで強制確認になること');
+
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '1');
+    check($v['decision'] === 'ask', 'MCPツールはデフォルトで毎回確認になること');
+
+    $permManager->setMode($adminUser, 'mcp_1_get_weather', 'always');
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '1');
+    check($v['decision'] === 'auto' && $v['reason'] === 'always', '常時許可で自動実行になること');
+
+    $permManager->setMode($adminUser, 'mcp_1_delete_schedule', 'always');
+    $v = $permManager->decide($adminUser, $deleteTool, 'conv', '1');
+    check($v['decision'] === 'ask' && $v['reason'] === 'forced_approval', '危険ツールは常時許可でも強制確認になること');
+
+    $permManager->setMode($adminUser, 'mcp_1_get_weather', 'session');
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '100');
+    check($v['decision'] === 'ask', 'セッションモード初回は確認が必要なこと');
+
+    $permManager->recordApprovalGrant($adminUser, $weatherTool, 'conv', '100');
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '100');
+    check($v['decision'] === 'auto' && $v['reason'] === 'session', 'セッション許可が同一会話で有効なこと');
+
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '200');
+    check($v['decision'] === 'ask', 'セッション許可が別会話に引き継がれないこと');
+
+    $permManager->setMode($adminUser, 'mcp_1_delete_schedule', 'session');
+    $permManager->recordApprovalGrant($adminUser, $deleteTool, 'conv', '100');
+    $v = $permManager->decide($adminUser, $deleteTool, 'conv', '100');
+    check($v['decision'] === 'ask' && $v['reason'] === 'forced_approval', '危険ツールは承認後も毎回確認なこと');
+
+    $permManager->setMode($adminUser, 'mcp_1_get_weather', 'always');
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '1');
+    check($v['decision'] === 'auto', '変更前は常時許可が有効なこと');
+    $toolRepo->updateMcp([
+        'key' => 'mcp_1_get_weather',
+        'name' => 'get_weather',
+        'description' => '天気取得',
+        'schema' => '{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}',
+        'ref' => '1:get_weather',
+    ]);
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '1');
+    check($v['decision'] === 'ask', '定義変更後は権限が失効して毎回確認に戻ること');
+
+    $permManager->setMode($adminUser, 'mcp_1_get_weather', 'ask');
+    check($permRepo->findMode($adminUser, 'mcp_1_get_weather') === null, '既定値への変更で権限行が削除されること');
+
+    $hist = $permRepo->history($adminUser);
+    check(count($hist) >= 3, '権限変更履歴が記録されること');
+
+    $invalidRejected = false;
+    try {
+        $permManager->setMode($adminUser, 'mcp_1_get_weather', 'yolo');
+    } catch (InvalidArgumentException $e) {
+        $invalidRejected = true;
+    }
+    check($invalidRejected, '不正な権限モードが拒否されること');
+
+    $permManager->setMode($adminUser, 'mcp_1_get_weather', 'always');
+    $permManager->revokeForTools(['mcp_1_get_weather']);
+    $v = $permManager->decide($adminUser, $weatherTool, 'conv', '1');
+    check($v['decision'] === 'ask', 'revoke後は毎回確認に戻ること');
+}
+
+
+// ---- Web検索（SearchService / PageFetcher） ----
+{
+    // モックプロバイダー
+    $mockProvider = new class implements \App\Search\SearchProviderInterface {
+        public array $results = [];
+        public bool $fail = false;
+        public function id(): string { return 'mock'; }
+        public function label(): string { return 'モック'; }
+        public function available(): bool { return true; }
+        public function unavailableReason(): string { return ''; }
+        public function search(string $query, int $maxResults = 5): array
+        {
+            if ($this->fail) {
+                throw new RuntimeException('mock failure');
+            }
+            return $this->results;
+        }
+    };
+    $unavailableProvider = new class implements \App\Search\SearchProviderInterface {
+        public function id(): string { return 'brave'; }
+        public function label(): string { return 'Brave'; }
+        public function available(): bool { return false; }
+        public function unavailableReason(): string { return 'APIキー未設定'; }
+        public function search(string $query, int $maxResults = 5): array { throw new RuntimeException('not available'); }
+    };
+
+    $service = new SearchService(['mock' => $mockProvider, 'brave' => $unavailableProvider], 'mock');
+
+    // 関連性評価: 無関係な結果を除外
+    $mockProvider->results = [
+        ['title' => '岡山県矢掛町の天気予報 - tenki.jp', 'url' => 'https://tenki.jp/weather/okayama', 'snippet' => '矢掛町の天気予報。明日の気温と降水確率'],
+        ['title' => '音楽配信サイト', 'url' => 'https://music.example.com/', 'snippet' => '最新の楽曲を配信中'],
+        ['title' => 'ECサイトでお買い物', 'url' => 'https://shop.example.com/', 'snippet' => 'セール開催中'],
+    ];
+    $assessed = $service->assessRelevance('岡山県矢掛町の明日の天気', $mockProvider->results);
+    check(count($assessed['kept']) === 1, '無関係な検索結果が除外されること');
+    check($assessed['kept'][0]['url'] === 'https://tenki.jp/weather/okayama', '関連性の高い結果が残ること');
+    check($assessed['dropped'] === 2, '除外件数が記録されること');
+
+    // 関連性の低い結果しかない場合
+    $mockProvider->results = [
+        ['title' => '全く関係ないページ', 'url' => 'https://x.example.com/', 'snippet' => 'xyz'],
+    ];
+    $assessed = $service->assessRelevance('岡山県矢掛町の明日の天気', $mockProvider->results);
+    check($assessed['kept'] === [], '関連性の低い結果しかない場合は全て除外されること');
+
+    // 検索実行 + フォールバック: 既定失敗時に他プロバイダーへ（braveは利用不可なのでエラー記録）
+    $mockProvider->fail = true;
+    $thrown = false;
+    try {
+        $service->search('test query');
+    } catch (RuntimeException $e) {
+        $thrown = str_contains($e->getMessage(), 'すべての検索プロバイダーで失敗');
+    }
+    check($thrown, '全プロバイダー失敗時に例外になること');
+    $mockProvider->fail = false;
+
+    // 地域検証: 一致しない場合に警告
+    $pages = [
+        ['url' => 'https://a.example.com/', 'title' => 't', 'text' => '東京都心の明日の天気は晴れです。気温は15℃になります。'],
+    ];
+    $verification = $service->verify('岡山県矢掛町の明日の天気', $pages);
+    check($verification['regions'] !== null && $verification['regions']['matched'] === [], '地域不一致が検出できること');
+    check($verification['warnings'] !== [], '地域不一致の警告が出ること');
+
+    // 地域一致の場合は警告なし（地域について）
+    $pages2 = [
+        ['url' => 'https://a.example.com/', 'title' => 't', 'text' => '矢掛町の天気予報。明日12月19日は晴れ、気温12℃です。'],
+    ];
+    $verification2 = $service->verify('岡山県矢掛町の明日の天気', $pages2);
+    check(in_array('矢掛町', $verification2['regions']['matched'], true) || in_array('岡山', $verification2['regions']['matched'], true), '地域一致が検出できること');
+
+    // 日付検証: 明日の日付が含まれない場合に警告
+    $verification3 = $service->verify('明日の天気', [['url' => 'https://b.example.com/', 'title' => 't', 'text' => '全国の天気概況です。']]);
+    check($verification3['dates'] !== null && $verification3['dates']['found'] === false, '日付不一致が検出できること');
+    $tomorrow = date('n月j日', strtotime('+1 day'));
+    $verification4 = $service->verify('明日の天気', [['url' => 'https://b.example.com/', 'title' => 't', 'text' => '明日' . $tomorrow . 'の天気は晴れです。']]);
+    check($verification4['dates']['found'] === true, '日付一致が検出できること');
+
+    // 矛盾検出: 気温が大きく異なる2ソース
+    $conflictPages = [
+        ['url' => 'https://a.example.com/', 'title' => 'a', 'text' => '気温は12℃です。', 'error' => null],
+        ['url' => 'https://b.example.com/', 'title' => 'b', 'text' => '気温は25℃です。', 'error' => null],
+    ];
+    $verification5 = $service->verify('天気', $conflictPages);
+    check($verification5['contradictions'] !== [], '情報源間の数値矛盾が検出できること');
+
+    // 矛盾なし: 近い数値
+    $okPages = [
+        ['url' => 'https://a.example.com/', 'title' => 'a', 'text' => '気温は12℃です。', 'error' => null],
+        ['url' => 'https://b.example.com/', 'title' => 'b', 'text' => '気温は13℃です。', 'error' => null],
+    ];
+    $verification6 = $service->verify('天気', $okPages);
+    check($verification6['contradictions'] === [], '近い数値では矛盾警告が出ないこと');
+
+    // WebSearchToolの統合: 関連性なしの場合の応答
+    $emptyService = new SearchService(['mock' => $mockProvider], 'mock');
+    $mockProvider->results = [['title' => 'xyz', 'url' => 'https://x.example.com/', 'snippet' => 'zzz']];
+    $tool = new WebSearchTool($emptyService);
+    $out = $tool->execute(['query' => '岡山県矢掛町の明日の天気'], 1);
+    check($out['has_useful_results'] === false, '関連性の低い結果のみの場合に失敗扱いになること');
+    check(str_contains($out['note'], '有効な検索結果'), '無効判定の説明が含まれること');
+}
+
+// ---- SSRF対策（PageFetcher） ----
+{
+    $fetcher = new PageFetcher();
+
+    // 拒否すべきURL群
+    $blocked = [
+        'http://localhost/admin',
+        'http://127.0.0.1/phpmyadmin',
+        'http://127.0.0.1:8080/internal',
+        'http://169.254.169.254/latest/meta-data',
+        'http://[::1]/',
+        'http://192.168.1.1/router',
+        'http://10.0.0.1/internal',
+        'http://172.16.0.1/internal',
+        'http://0.0.0.0/',
+        'ftp://example.com/file',
+        'file:///etc/passwd',
+        'gopher://example.com/',
+        'http://metadata.google.internal/',
+        'http://foo.internal/x',
+        'http://printer.local/x',
+    ];
+    foreach ($blocked as $badUrl) {
+        $rejected = false;
+        try {
+            $fetcher->validateUrl($badUrl);
+        } catch (RuntimeException $e) {
+            $rejected = true;
+        }
+        check($rejected, 'SSRF拒否: ' . $badUrl);
+    }
+
+    // 認証情報つきURLは拒否
+    $rejected = false;
+    try {
+        $fetcher->validateUrl('http://user:pass@example.com/');
+    } catch (RuntimeException $e) {
+        $rejected = true;
+    }
+    check($rejected, '認証情報つきURLが拒否されること');
+
+    // 正常なURLは検証を通る（example.comは公開DNS解決可能）
+    try {
+        [$host, $port, $ip] = $fetcher->validateUrl('https://example.com/path');
+        check($host === 'example.com' && $port === 443, '正常なHTTPS URLが検証を通ること');
+    } catch (RuntimeException $e) {
+        check(false, '正常なURLが拒否されないこと: ' . $e->getMessage());
+    }
+
+    // テキスト抽出: script等が除去される
+    $extracted = $fetcher->extractText('<html><head><title>テストページ</title><style>body{color:red}</style></head><body><nav>ナビ</nav><script>alert(1)</script><main>本文テスト内容</main><footer>フッタ</footer></body></html>');
+    check($extracted['title'] === 'テストページ', 'タイトルが抽出されること');
+    check(str_contains($extracted['text'], '本文テスト内容'), '本文が抽出されること');
+    check(!str_contains($extracted['text'], 'alert'), 'scriptが除去されること');
+    check(!str_contains($extracted['text'], 'ナビ'), 'nav要素が除去されること');
+    check(!str_contains($extracted['text'], 'フッタ'), 'footer要素が除去されること');
+
+    // Braveプロバイダー: キーなしでは利用不可
+    $brave = new \App\Search\BraveSearchProvider('');
+    check(!$brave->available(), 'Braveはキーなしで利用不可になること');
+    check($brave->unavailableReason() !== '', '利用不可の理由が明示されること');
+}
+
+
+// ---- OpenRouter耐性（エラー分類・リトライ・フォールバック） ----
+{
+    // エラー分類
+    $e = OpenRouterException::classify(429, json_encode(['error' => ['message' => 'google/gemma:free is temporarily rate-limited upstream. Please retry shortly.', 'metadata' => ['provider_name' => 'Google']]]));
+    check($e->kind === OpenRouterException::KIND_RATE_LIMIT_UPSTREAM, 'Provider側429を識別できること');
+    check($e->providerName === 'Google', 'provider名が記録されること');
+    check($e->retryable() && $e->fallbackEligible(), '上流429がリトライ・フォールバック対象であること');
+
+    $e = OpenRouterException::classify(429, json_encode(['error' => ['message' => 'Rate limit exceeded: free-models-per-day']]));
+    check($e->kind === OpenRouterException::KIND_RATE_LIMIT_OPENROUTER, 'OpenRouter側429を識別できること');
+
+    $e = OpenRouterException::classify(429, '{}', ['Retry-After' => '30', 'X-RateLimit-Limit' => '50', 'X-RateLimit-Remaining' => '0']);
+    check($e->retryAfterSeconds === 30, 'Retry-Afterヘッダが解釈できること');
+    check(isset($e->rateLimitHeaders['X-RateLimit-Limit']), 'レート制限ヘッダが保存されること');
+
+    $e = OpenRouterException::classify(401, json_encode(['error' => ['message' => 'Invalid API key']]));
+    check($e->kind === OpenRouterException::KIND_AUTH && !$e->retryable() && !$e->fallbackEligible(), '認証エラーはリトライ・フォールバック対象外であること');
+
+    $e = OpenRouterException::classify(402, json_encode(['error' => ['message' => 'Insufficient credits']]));
+    check($e->kind === OpenRouterException::KIND_INSUFFICIENT_BALANCE, '残高不足を識別できること');
+
+    $e = OpenRouterException::classify(400, json_encode(['error' => ['message' => 'Invalid parameter']]));
+    check($e->kind === OpenRouterException::KIND_BAD_REQUEST && !$e->retryable(), 'リクエスト不正はリトライ対象外であること');
+
+    $e = OpenRouterException::classify(503, 'upstream provider overloaded');
+    check($e->kind === OpenRouterException::KIND_PROVIDER_UNAVAILABLE && $e->retryable(), 'Provider混雑を識別できること');
+
+    // モック transport によるリトライ検証
+    $successBody = json_encode(['choices' => [['message' => ['content' => 'OK']]], 'model' => 'm1', 'usage' => ['prompt_tokens' => 5, 'completion_tokens' => 3]]);
+
+    // 2回失敗→3回目成功
+    $calls = 0;
+    $sleeps = [];
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function (float $w) use (&$sleeps) { $sleeps[] = $w; },
+        'transport' => function () use (&$calls, $successBody) {
+            $calls++;
+            if ($calls < 3) {
+                return ['status' => 429, 'body' => json_encode(['error' => ['message' => 'rate-limited upstream']])];
+            }
+            return ['status' => 200, 'body' => $successBody];
+        },
+    ]);
+    // クールダウン汚染を避けるため専用モデル名を使う
+    $r = $service->complete([['role' => 'user', 'content' => 'hi']], 'test-model-retry-' . uniqid());
+    check($r['content'] === 'OK', 'リトライ後に成功すること');
+    check($calls === 3, '3回目で成功したこと（実calls=' . $calls . '）');
+    check((int)$r['retries'] === 2, 'リトライ回数が記録されること');
+    check(count($sleeps) === 2 && $sleeps[1] > $sleeps[0], '指数バックオフで待機時間が増えること');
+
+    // Retry-Afterの利用
+    $sleeps = [];
+    $calls = 0;
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function (float $w) use (&$sleeps) { $sleeps[] = $w; },
+        'transport' => function () use (&$calls, $successBody) {
+            $calls++;
+            if ($calls === 1) {
+                return ['status' => 429, 'body' => '{}', 'headers' => ['Retry-After' => '7']];
+            }
+            return ['status' => 200, 'body' => $successBody];
+        },
+    ]);
+    $service->complete([['role' => 'user', 'content' => 'hi']], 'test-model-ra-' . uniqid());
+    check(count($sleeps) === 1 && abs($sleeps[0] - 7.0) < 0.5, 'Retry-Afterが優先されること（actual=' . ($sleeps[0] ?? -1) . '）');
+
+    // 最大リトライ回数を超えない
+    $calls = 0;
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function () use (&$calls) {
+            $calls++;
+            return ['status' => 429, 'body' => '{}'];
+        },
+    ]);
+    $model429 = 'test-model-cap-' . uniqid();
+    $thrown = null;
+    try {
+        $service->complete([['role' => 'user', 'content' => 'hi']], $model429);
+    } catch (OpenRouterException $ex) {
+        $thrown = $ex;
+    }
+    check($thrown !== null, '常時429は最終的に失敗すること');
+    check($calls === 3, '最大試行回数（3）を超えないこと（actual=' . $calls . '）');
+
+    // クールダウン: 上限到達後は即失敗しAPIを呼ばない（cache_dir使用時）
+    $tmpCache = sys_get_temp_dir() . '/nn-cd-' . uniqid();
+    mkdir($tmpCache);
+    $calls = 0;
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'cache_dir' => $tmpCache,
+        'sleep_hook' => function () {},
+        'transport' => function () use (&$calls) {
+            $calls++;
+            return ['status' => 429, 'body' => '{}'];
+        },
+    ]);
+    $cdModel = 'test-model-cd-' . uniqid();
+    try { $service->complete([['role' => 'user', 'content' => 'hi']], $cdModel); } catch (OpenRouterException) {}
+    $callsAfterFirst = $calls;
+    try { $service->complete([['role' => 'user', 'content' => 'hi']], $cdModel); } catch (OpenRouterException) {}
+    check($calls === $callsAfterFirst, 'クールダウン中はAPIを呼ばないこと');
+    array_map('unlink', glob($tmpCache . '/*') ?: []);
+    rmdir($tmpCache);
+
+    // 400エラーはリトライしない
+    $calls = 0;
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function () use (&$calls) {
+            $calls++;
+            return ['status' => 400, 'body' => json_encode(['error' => ['message' => 'bad request']])];
+        },
+    ]);
+    try { $service->complete([['role' => 'user', 'content' => 'hi']], 'test-model-400-' . uniqid()); } catch (OpenRouterException) {}
+    check($calls === 1, '400エラーはリトライしないこと');
+
+    // フォールバック: メイン失敗→フォールバック成功
+    $calls = [];
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function (array $payload) use (&$calls, $successBody) {
+            $calls[] = $payload['model'];
+            if ($payload['model'] === 'main-model') {
+                return ['status' => 429, 'body' => json_encode(['error' => ['message' => 'rate-limited upstream']])];
+            }
+            return ['status' => 200, 'body' => $successBody];
+        },
+    ]);
+    $r = $service->complete([['role' => 'user', 'content' => 'hi']], 'main-model', ['_fallback_models' => ['fallback-model'], '_max_switches' => 1]);
+    check(!empty($r['fallback_used']), 'フォールバックへ切り替わること');
+    check(in_array('fallback-model', $calls, true), 'フォールバックモデルが呼ばれること');
+
+    // フォールバックなし設定なら切り替わらない
+    $calls = [];
+    try {
+        $service->complete([['role' => 'user', 'content' => 'hi']], 'main-model');
+    } catch (OpenRouterException) {}
+    check(!in_array('fallback-model', $calls, true), 'フォールバック未指定なら切り替わらないこと');
+
+    // 認証エラーはフォールバックしない
+    $calls = [];
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function (array $payload) use (&$calls) {
+            $calls[] = $payload['model'];
+            return ['status' => 401, 'body' => json_encode(['error' => ['message' => 'invalid key']])];
+        },
+    ]);
+    try {
+        $service->complete([['role' => 'user', 'content' => 'hi']], 'main-model', ['_fallback_models' => ['fb1', 'fb2'], '_max_switches' => 2]);
+    } catch (OpenRouterException) {}
+    check(count(array_unique($calls)) === 1, '認証エラーではフォールバックしないこと');
+
+    // 無限切替防止: 全モデル失敗でも有限で終わる
+    $calls = [];
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function (array $payload) use (&$calls) {
+            $calls[] = $payload['model'];
+            return ['status' => 503, 'body' => 'overloaded'];
+        },
+    ]);
+    try {
+        $service->complete([['role' => 'user', 'content' => 'hi']], 'm0', ['_fallback_models' => ['m1', 'm2'], '_max_switches' => 2]);
+    } catch (OpenRouterException) {}
+    $uniqueModels = array_unique($calls);
+    check(count($uniqueModels) <= 3, 'モデル切り替えが有限であること（' . count($uniqueModels) . 'モデル）');
+    check(count($calls) <= 9, '総試行が有限であること（' . count($calls) . '回）');
+
+    // 制御キーがAPIへ送られないこと
+    $seenPayload = null;
+    $service = new OpenRouterService([
+        'api_key' => 'test',
+        'transport' => function (array $payload) use (&$seenPayload, $successBody) {
+            $seenPayload = $payload;
+            return ['status' => 200, 'body' => $successBody];
+        },
+    ]);
+    $service->complete([['role' => 'user', 'content' => 'hi']], 'm-test', ['_fallback_models' => ['x'], 'temperature' => 0.5]);
+    check(!isset($seenPayload['_fallback_models']) && isset($seenPayload['temperature']), '制御キーがAPIへ送られないこと');
+
+    // AgentService側: fallbackChainのツール対応フィルタ（catalogが無い環境ではnull許容で残る）
+    $usageRows = [];
+}
+
+
+// ---- 追加検証: AI権限変更不可・本文取得失敗・usage記録 ----
+{
+    // AIが権限を変更できないこと: ツール一覧に権限変更系のツールが存在しない
+    $toolRepo2 = new ToolRepository($pdo);
+    $tools = new ToolService($toolRepo2, [new DatetimeTool(), new MemorySearchTool(new MemoryRepository($pdo))]);
+    foreach ($tools->openAiTools() as $def) {
+        $name = (string)($def['function']['name'] ?? '');
+        check(!str_contains($name, 'permission') && !str_contains($name, 'mode'), '権限変更系ツールが存在しないこと: ' . $name);
+    }
+    // PermissionManager::setModeはユーザー認証なしの経路から呼ばれない（設計上コントローラのみ）。
+    // 少なくともAIへの公開インターフェース(openAiTools)に変換されないことを確認
+    check(!method_exists(ToolService::class, 'setMode'), 'ToolServiceに権限変更メソッドがないこと');
+
+    // 本文取得失敗時: エラーが記録され例外で全体が止まらない
+    $failFetcher = new class extends PageFetcher {
+        public function fetch(string $url): array
+        {
+            if (str_contains($url, 'fail.example.com')) {
+                throw new RuntimeException('HTTP 500');
+            }
+            return ['url' => $url, 'final_url' => $url, 'title' => 't', 'text' => '本文テスト', 'fetched_at' => date('Y-m-d H:i:s')];
+        }
+    };
+    $svc = new SearchService([], 'html', $failFetcher);
+    $pages = $svc->fetchPages([
+        ['url' => 'https://fail.example.com/a', 'title' => 'x', 'snippet' => ''],
+        ['url' => 'https://ok.example.com/b', 'title' => 'y', 'snippet' => ''],
+    ], 2);
+    check(count($pages) === 2, '一部失敗でも全件処理されること');
+    check($pages[0]['error'] === 'HTTP 500', '失敗理由が記録されること');
+    check($pages[1]['error'] === null && $pages[1]['text'] !== '', '成功分は本文があること');
+
+    // usage記録: meta/retry_countが保存される
+    $usageRepo = new ApiUsageRepository($pdo);
+    $usageRepo->create([
+        'user_id' => 1,
+        'purpose' => 'chat',
+        'requested_model_id' => 'm1',
+        'actual_model_id' => 'm2',
+        'prompt_tokens' => 10,
+        'completion_tokens' => 5,
+        'total_tokens' => 15,
+        'estimated_cost' => 0.0001,
+        'status' => 'success',
+        'retry_count' => 2,
+        'meta' => ['fallback_used' => true, 'requested_model' => 'm1'],
+    ]);
+    $row = $pdo->query('SELECT * FROM api_usage ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+    check((int)$row['retry_count'] === 2, 'retry_countが保存されること');
+    $meta = json_decode((string)$row['meta_json'], true);
+    check(is_array($meta) && ($meta['fallback_used'] ?? false) === true, 'meta_jsonが保存されること');
+    check($row['requested_model_id'] === 'm1' && $row['actual_model_id'] === 'm2', '要求/実モデルが個別に記録されること');
+}
+
+
+// ---- LLMイベント通知（リトライ・モデル切替のUI表示用） ----
+{
+    $events = [];
+    $calls = 0;
+    $successBody2 = json_encode(['choices' => [['message' => ['content' => 'OK']]], 'model' => 'm1', 'usage' => []]);
+    $svc2 = new OpenRouterService([
+        'api_key' => 'test',
+        'sleep_hook' => function () {},
+        'transport' => function (array $payload) use (&$calls, $successBody2) {
+            $calls++;
+            if (($payload['model'] ?? '') === 'm1') {
+                return ['status' => 429, 'body' => '{}'];
+            }
+            return ['status' => 200, 'body' => $successBody2];
+        },
+    ]);
+    $r = $svc2->complete([['role' => 'user', 'content' => 'hi']], 'm1', [
+        '_fallback_models' => ['m2'],
+        '_on_event' => function (array $event) use (&$events) { $events[] = $event; },
+    ]);
+    $types = array_column($events, 'type');
+    check(in_array('retry', $types, true), 'リトライイベントが通知されること');
+    check(in_array('model_switch', $types, true), 'モデル切替イベントが通知されること');
+    $switch = null;
+    foreach ($events as $ev) {
+        if ($ev['type'] === 'model_switch') {
+            $switch = $ev;
+        }
+    }
+    check($switch !== null && $switch['from'] === 'm1' && $switch['to'] === 'm2', '切替元・切替先が通知されること');
+}
 
 echo "All tests passed.\n";

@@ -44,6 +44,11 @@ final class MemorySearchTool implements ToolInterface
         return 'safe';
     }
 
+    public function dangerous(): bool
+    {
+        return false;
+    }
+
     public function execute(array $input, int $userId): array
     {
         $limit = max(1, min(10, (int)($input['limit'] ?? 5)));

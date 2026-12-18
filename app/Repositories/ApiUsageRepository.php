@@ -17,10 +17,12 @@ final class ApiUsageRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO api_usage (
                 user_id, conversation_id, message_id, purpose, requested_model_id, actual_model_id,
-                prompt_tokens, completion_tokens, total_tokens, estimated_cost, usage_source, status, error_message
+                prompt_tokens, completion_tokens, total_tokens, estimated_cost, usage_source, status, error_message,
+                retry_count, meta_json
              ) VALUES (
                 :user_id, :conversation_id, :message_id, :purpose, :requested_model_id, :actual_model_id,
-                :prompt_tokens, :completion_tokens, :total_tokens, :estimated_cost, :usage_source, :status, :error_message
+                :prompt_tokens, :completion_tokens, :total_tokens, :estimated_cost, :usage_source, :status, :error_message,
+                :retry_count, :meta_json
              )'
         );
         $stmt->execute([
@@ -37,6 +39,8 @@ final class ApiUsageRepository
             'usage_source' => $data['usage_source'] ?? 'api',
             'status' => $data['status'] ?? 'success',
             'error_message' => isset($data['error_message']) ? mb_substr((string)$data['error_message'], 0, 1000) : null,
+            'retry_count' => (int)($data['retry_count'] ?? 0),
+            'meta_json' => isset($data['meta']) ? json_encode($data['meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
         ]);
 
         return (int)$this->pdo->lastInsertId();

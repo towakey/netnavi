@@ -45,6 +45,11 @@ final class ScheduleSearchTool implements ToolInterface
         return 'safe';
     }
 
+    public function dangerous(): bool
+    {
+        return false;
+    }
+
     public function execute(array $input, int $userId): array
     {
         $date = trim((string)($input['date'] ?? ''));

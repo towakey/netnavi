@@ -37,6 +37,7 @@ final class SettingsController
                     'personality' => $this->updatePersonality(),
                     'models' => $this->updateModels(),
                     'openrouter' => $this->updateOpenRouterKey(),
+                    'search' => $this->updateSearch(),
                     'password' => $this->changePassword((int)$auth->user()['id']),
                     default => throw new \InvalidArgumentException('不明な設定操作です。'),
                 };
@@ -65,6 +66,8 @@ final class SettingsController
             'modelListError' => $modelList['error'],
             'modelListStale' => $modelList['stale'],
             'passwordMinLength' => (int)$this->app->config('security.password_min_length', 12),
+            'searchProviderStatus' => ServiceFactory::searchService($this->app)->providerStatus(),
+            'currentSearchProvider' => (new SystemSettingRepository($this->app->db()))->get('search_provider', 'html'),
         ]);
     }
 
@@ -113,6 +116,10 @@ final class SettingsController
                 if (mb_strlen($modelId) > 200 || preg_match('/[\s\p{C}]/u', $modelId)) {
                     throw new \InvalidArgumentException('モデルIDの形式が不正です。');
                 }
+                $fallbackId = trim((string)($row['fallback_model_id'] ?? ''));
+                if ($fallbackId !== '' && (mb_strlen($fallbackId) > 600 || preg_match('/[\s\p{C}]/u', str_replace(',', '', $fallbackId)))) {
+                    throw new \InvalidArgumentException('フォールバックモデルIDの形式が不正です。');
+                }
                 $repository->update($id, [
                     'model_id' => $modelId,
                     'display_name' => $row['display_name'],
@@ -120,6 +127,8 @@ final class SettingsController
                     'input_cost_per_1m' => (float)($row['input_cost_per_1m'] ?? 0),
                     'output_cost_per_1m' => (float)($row['output_cost_per_1m'] ?? 0),
                     'enabled' => isset($row['enabled']),
+                    'fallback_model_id' => $fallbackId,
+                    'fallback_enabled' => isset($row['fallback_enabled']),
                 ]);
             }
             $this->app->db()->commit();
@@ -156,6 +165,30 @@ final class SettingsController
         $encrypted = ServiceFactory::secretManager($this->app)->encrypt($apiKey);
         $settings->set('openrouter_api_key_encrypted', $encrypted);
         set_flash('OpenRouter APIキーを保存しました。');
+    }
+
+    private function updateSearch(): void
+    {
+        $settings = new SystemSettingRepository($this->app->db());
+        $provider = trim((string)($_POST['search_provider'] ?? 'html'));
+        if (!in_array($provider, ['html', 'brave'], true)) {
+            throw new \InvalidArgumentException('不明な検索プロバイダーです。');
+        }
+        $settings->set('search_provider', $provider);
+
+        if (isset($_POST['clear_brave_key'])) {
+            $settings->set('brave_api_key_encrypted', '');
+        } else {
+            $braveKey = trim((string)($_POST['brave_api_key'] ?? ''));
+            if ($braveKey !== '') {
+                if (mb_strlen($braveKey) < 10 || mb_strlen($braveKey) > 300 || preg_match('/\s/', $braveKey)) {
+                    throw new \InvalidArgumentException('Brave APIキーの形式が不正です。');
+                }
+                $settings->set('brave_api_key_encrypted', ServiceFactory::secretManager($this->app)->encrypt($braveKey));
+            }
+        }
+
+        set_flash('検索設定を保存しました。');
     }
 
     private function availableModels(): array
