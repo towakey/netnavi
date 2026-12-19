@@ -724,6 +724,24 @@ label {
     margin-bottom: 0.5rem;
 }
 
+.model-filter-bar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+.model-filter-bar input[type="text"] {
+    flex: 1;
+    min-width: 180px;
+    max-width: 340px;
+}
+
+.model-filter-bar select {
+    width: auto;
+}
+
 .model-table-wrap {
     overflow-x: auto;
 }

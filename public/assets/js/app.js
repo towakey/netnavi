@@ -7,39 +7,78 @@
 
     function setupModelSettings() {
         const template = document.getElementById('model-options-template');
-        document.querySelectorAll('.model-select').forEach((select) => {
-            if (template) {
+        const templateOptions = template ? Array.from(template.content.querySelectorAll('option')) : [];
+        const filterInput = document.getElementById('model-filter');
+        const sortSelect = document.getElementById('model-sort');
+        const filterCount = document.getElementById('model-filter-count');
+
+        const optionCost = (option) => (parseFloat(option.dataset.inputCost || '0') || 0) + (parseFloat(option.dataset.outputCost || '0') || 0);
+
+        const filteredOptions = () => {
+            const keyword = (filterInput?.value || '').trim().toLowerCase();
+            const options = templateOptions.filter((option) => {
+                if (!keyword) {
+                    return true;
+                }
+                return (option.value + ' ' + (option.dataset.displayName || '') + ' ' + option.textContent).toLowerCase().includes(keyword);
+            });
+            const sort = sortSelect?.value || 'default';
+            if (sort === 'cost-asc' || sort === 'cost-desc') {
+                const direction = sort === 'cost-asc' ? 1 : -1;
+                return options.slice().sort((a, b) => (optionCost(a) - optionCost(b)) * direction || a.value.localeCompare(b.value));
+            }
+            return options;
+        };
+
+        const updateToolBadge = (select) => {
+            const badge = select.closest('td')?.querySelector('[data-tool-badge]');
+            const option = select.selectedOptions[0];
+            if (!badge) {
+                return;
+            }
+            if (option && option.dataset.supportsTools === '1') {
+                badge.textContent = 'ツール対応';
+                badge.className = 'tool-support-badge supported';
+            } else if (option && option.dataset.supportsTools === '0') {
+                badge.textContent = 'ツール非対応（通常応答のみ）';
+                badge.className = 'tool-support-badge unsupported';
+            } else {
+                badge.textContent = '';
+                badge.className = 'tool-support-badge';
+            }
+        };
+
+        // フィルタ・並び替えを全セレクトへ反映する。選択中の値はフィルタで隠れても必ず残す
+        const rebuildSelects = () => {
+            const options = filteredOptions();
+            document.querySelectorAll('.model-select').forEach((select) => {
                 const currentValue = select.value;
                 const customOption = select.querySelector('option[data-custom="1"]');
                 select.replaceChildren();
-                select.appendChild(template.content.cloneNode(true));
+                options.forEach((option) => select.appendChild(option.cloneNode(true)));
                 if (customOption && !Array.from(select.options).some((option) => option.value === customOption.value)) {
                     select.appendChild(customOption.cloneNode(true));
                 }
+                if (currentValue && !Array.from(select.options).some((option) => option.value === currentValue)) {
+                    const source = templateOptions.find((option) => option.value === currentValue);
+                    const restored = source ? source.cloneNode(true) : new Option(currentValue + '（現在値）', currentValue);
+                    if (!source) {
+                        restored.dataset.custom = '1';
+                    }
+                    select.appendChild(restored);
+                }
                 select.value = currentValue;
+                updateToolBadge(select);
+            });
+            if (filterCount) {
+                const keyword = (filterInput?.value || '').trim();
+                filterCount.textContent = keyword ? `${options.length}件` : '';
             }
+        };
 
-            const updateBadge = () => {
-                const badge = select.closest('td')?.querySelector('[data-tool-badge]');
-                const option = select.selectedOptions[0];
-                if (!badge) {
-                    return;
-                }
-                if (option && option.dataset.supportsTools === '1') {
-                    badge.textContent = 'ツール対応';
-                    badge.className = 'tool-support-badge supported';
-                } else if (option && option.dataset.supportsTools === '0') {
-                    badge.textContent = 'ツール非対応（通常応答のみ）';
-                    badge.className = 'tool-support-badge unsupported';
-                } else {
-                    badge.textContent = '';
-                    badge.className = 'tool-support-badge';
-                }
-            };
-            updateBadge();
-
+        document.querySelectorAll('.model-select').forEach((select) => {
             select.addEventListener('change', () => {
-                updateBadge();
+                updateToolBadge(select);
                 const option = select.selectedOptions[0];
                 const row = select.closest('tr');
                 if (!option || !row || !option.dataset.displayName) {
@@ -65,6 +104,16 @@
                 }
             });
         });
+
+        if (templateOptions.length > 0) {
+            rebuildSelects();
+            let filterTimer = null;
+            filterInput?.addEventListener('input', () => {
+                clearTimeout(filterTimer);
+                filterTimer = setTimeout(rebuildSelects, 150);
+            });
+            sortSelect?.addEventListener('change', rebuildSelects);
+        }
     }
 
     function setupChat() {

@@ -121,6 +121,17 @@
                     <?php endforeach; ?>
                 </template>
             <?php endif; ?>
+            <?php if ($availableModels !== []): ?>
+                <div class="model-filter-bar">
+                    <input type="text" id="model-filter" placeholder="モデルを検索（名前・ID）" autocomplete="off">
+                    <select id="model-sort" aria-label="モデルの並び替え">
+                        <option value="default">並び: デフォルト</option>
+                        <option value="cost-asc">コスト安い順</option>
+                        <option value="cost-desc">コスト高い順</option>
+                    </select>
+                    <span class="muted" id="model-filter-count"></span>
+                </div>
+            <?php endif; ?>
             <div class="model-table-wrap">
                 <table class="model-table">
                     <thead>
