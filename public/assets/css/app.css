@@ -724,22 +724,121 @@ label {
     margin-bottom: 0.5rem;
 }
 
-.model-filter-bar {
+.model-combo {
     display: flex;
-    gap: 8px;
     align-items: center;
-    margin-bottom: 10px;
+    gap: 6px;
     flex-wrap: wrap;
 }
 
-.model-filter-bar input[type="text"] {
-    flex: 1;
-    min-width: 180px;
-    max-width: 340px;
+.model-combo-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 220px;
+    max-width: 320px;
+    padding: 0.45rem 0.6rem;
+    background: rgba(10, 25, 47, 0.85);
+    border: 1px solid rgba(64, 220, 255, 0.3);
+    border-radius: 6px;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.85rem;
+    text-align: left;
 }
 
-.model-filter-bar select {
+.model-combo-toggle:hover,
+.model-combo-toggle:focus-visible {
+    border-color: rgba(64, 220, 255, 0.7);
+}
+
+.model-combo-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-combo-arrow {
+    color: var(--muted);
+    flex-shrink: 0;
+}
+
+.model-combo-panel {
+    position: fixed;
+    z-index: 1200;
+    background: #0d1b2e;
+    border: 1px solid rgba(64, 220, 255, 0.4);
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+    padding: 8px;
+}
+
+.model-combo-search {
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.model-combo-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.model-combo-sort {
     width: auto;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.78rem;
+}
+
+.model-combo-count {
+    font-size: 0.78rem;
+}
+
+.model-combo-list {
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.model-combo-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0.42rem 0.5rem;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.83rem;
+}
+
+.model-combo-item.highlighted {
+    background: rgba(64, 220, 255, 0.16);
+}
+
+.model-combo-item.current .model-combo-item-label {
+    color: var(--cyan);
+}
+
+.model-combo-item-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-combo-item-cost {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.model-combo-item-cost.free {
+    color: #4ade80;
+}
+
+.model-combo-more {
+    padding: 0.4rem 0.5rem;
+    font-size: 0.78rem;
 }
 
 .model-table-wrap {

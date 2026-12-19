@@ -121,17 +121,6 @@
                     <?php endforeach; ?>
                 </template>
             <?php endif; ?>
-            <?php if ($availableModels !== []): ?>
-                <div class="model-filter-bar">
-                    <input type="text" id="model-filter" placeholder="モデルを検索（名前・ID）" autocomplete="off">
-                    <select id="model-sort" aria-label="モデルの並び替え">
-                        <option value="default">並び: デフォルト</option>
-                        <option value="cost-asc">コスト安い順</option>
-                        <option value="cost-desc">コスト高い順</option>
-                    </select>
-                    <span class="muted" id="model-filter-count"></span>
-                </div>
-            <?php endif; ?>
             <div class="model-table-wrap">
                 <table class="model-table">
                     <thead>
@@ -162,22 +151,22 @@
                                         }
                                     }
                                     ?>
-                                    <select class="model-select" name="models[<?= e($model['id']) ?>][model_id]" required>
-                                        <?php if ($currentAvailableModel !== null): ?>
-                                            <option value="<?= e($currentAvailableModel['id']) ?>"
-                                                    data-display-name="<?= e($currentAvailableModel['name']) ?>"
-                                                    data-input-cost="<?= e($currentAvailableModel['input_cost_per_1m']) ?>"
-                                                    data-output-cost="<?= e($currentAvailableModel['output_cost_per_1m']) ?>"
-                                                    data-is-free="<?= !empty($currentAvailableModel['is_free']) ? '1' : '0' ?>"
-                                                    <?= ($currentAvailableModel['supports_tools'] ?? null) !== null ? 'data-supports-tools="' . ($currentAvailableModel['supports_tools'] ? '1' : '0') . '"' : '' ?>
-                                                    selected>
-                                                <?= e(str_limit($currentAvailableModel['name'] . ' — ' . $currentAvailableModel['id'], 100)) ?>
-                                            </option>
-                                        <?php else: ?>
-                                            <option value="<?= e($model['model_id']) ?>" data-custom="1" selected><?= e($model['model_id']) ?>（現在値）</option>
-                                        <?php endif; ?>
-                                    </select>
-                                    <span class="tool-support-badge" data-tool-badge></span>
+                                    <div class="model-combo">
+                                        <input type="hidden" class="model-select" name="models[<?= e($model['id']) ?>][model_id]" value="<?= e($model['model_id']) ?>"
+                                            <?php if ($currentAvailableModel !== null): ?>
+                                                data-display-name="<?= e($currentAvailableModel['name']) ?>"
+                                                data-input-cost="<?= e($currentAvailableModel['input_cost_per_1m']) ?>"
+                                                data-output-cost="<?= e($currentAvailableModel['output_cost_per_1m']) ?>"
+                                                data-is-free="<?= !empty($currentAvailableModel['is_free']) ? '1' : '0' ?>"
+                                                <?= ($currentAvailableModel['supports_tools'] ?? null) !== null ? 'data-supports-tools="' . ($currentAvailableModel['supports_tools'] ? '1' : '0') . '"' : '' ?>
+                                            <?php endif; ?>
+                                        >
+                                        <button type="button" class="model-combo-toggle" aria-haspopup="listbox">
+                                            <span class="model-combo-label"><?= e($currentAvailableModel !== null ? str_limit($currentAvailableModel['name'] . ' — ' . $currentAvailableModel['id'], 100) : $model['model_id'] . '（現在値）') ?></span>
+                                            <span class="model-combo-arrow">▾</span>
+                                        </button>
+                                        <span class="tool-support-badge" data-tool-badge></span>
+                                    </div>
                                 <?php endif; ?>
                             </td>
                             <td class="cost-inputs">

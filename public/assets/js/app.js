@@ -8,38 +8,43 @@
     function setupModelSettings() {
         const template = document.getElementById('model-options-template');
         const templateOptions = template ? Array.from(template.content.querySelectorAll('option')) : [];
-        const filterInput = document.getElementById('model-filter');
-        const sortSelect = document.getElementById('model-sort');
-        const filterCount = document.getElementById('model-filter-count');
+        const combos = Array.from(document.querySelectorAll('.model-combo'));
+        if (combos.length === 0) {
+            return;
+        }
 
-        const optionCost = (option) => (parseFloat(option.dataset.inputCost || '0') || 0) + (parseFloat(option.dataset.outputCost || '0') || 0);
+        const optionCost = (data) => (parseFloat(data.inputCost || '0') || 0) + (parseFloat(data.outputCost || '0') || 0);
+        // カタログのモデル情報を配列化（パネル描画用）
+        const catalog = templateOptions.map((option) => ({
+            id: option.value,
+            label: option.textContent.trim(),
+            displayName: option.dataset.displayName || '',
+            inputCost: option.dataset.inputCost || '0',
+            outputCost: option.dataset.outputCost || '0',
+            isFree: option.dataset.isFree || '0',
+            supportsTools: option.dataset.supportsTools,
+        }));
 
-        const filteredOptions = () => {
-            const keyword = (filterInput?.value || '').trim().toLowerCase();
-            const options = templateOptions.filter((option) => {
-                if (!keyword) {
-                    return true;
-                }
-                return (option.value + ' ' + (option.dataset.displayName || '') + ' ' + option.textContent).toLowerCase().includes(keyword);
-            });
-            const sort = sortSelect?.value || 'default';
-            if (sort === 'cost-asc' || sort === 'cost-desc') {
-                const direction = sort === 'cost-asc' ? 1 : -1;
-                return options.slice().sort((a, b) => (optionCost(a) - optionCost(b)) * direction || a.value.localeCompare(b.value));
+        let openState = null;
+        let lastSort = 'default';
+
+        const closePanel = () => {
+            if (openState) {
+                openState.panel.remove();
+                openState = null;
             }
-            return options;
         };
 
-        const updateToolBadge = (select) => {
-            const badge = select.closest('td')?.querySelector('[data-tool-badge]');
-            const option = select.selectedOptions[0];
-            if (!badge) {
+        const updateToolBadge = (combo) => {
+            const badge = combo.querySelector('[data-tool-badge]');
+            const input = combo.querySelector('.model-select');
+            if (!badge || !input) {
                 return;
             }
-            if (option && option.dataset.supportsTools === '1') {
+            if (input.dataset.supportsTools === '1') {
                 badge.textContent = 'ツール対応';
                 badge.className = 'tool-support-badge supported';
-            } else if (option && option.dataset.supportsTools === '0') {
+            } else if (input.dataset.supportsTools === '0') {
                 badge.textContent = 'ツール非対応（通常応答のみ）';
                 badge.className = 'tool-support-badge unsupported';
             } else {
@@ -48,72 +53,207 @@
             }
         };
 
-        // フィルタ・並び替えを全セレクトへ反映する。選択中の値はフィルタで隠れても必ず残す
-        const rebuildSelects = () => {
-            const options = filteredOptions();
-            document.querySelectorAll('.model-select').forEach((select) => {
-                const currentValue = select.value;
-                const customOption = select.querySelector('option[data-custom="1"]');
-                select.replaceChildren();
-                options.forEach((option) => select.appendChild(option.cloneNode(true)));
-                if (customOption && !Array.from(select.options).some((option) => option.value === customOption.value)) {
-                    select.appendChild(customOption.cloneNode(true));
-                }
-                if (currentValue && !Array.from(select.options).some((option) => option.value === currentValue)) {
-                    const source = templateOptions.find((option) => option.value === currentValue);
-                    const restored = source ? source.cloneNode(true) : new Option(currentValue + '（現在値）', currentValue);
-                    if (!source) {
-                        restored.dataset.custom = '1';
-                    }
-                    select.appendChild(restored);
-                }
-                select.value = currentValue;
-                updateToolBadge(select);
-            });
-            if (filterCount) {
-                const keyword = (filterInput?.value || '').trim();
-                filterCount.textContent = keyword ? `${options.length}件` : '';
+        const choose = (combo, item) => {
+            const input = combo.querySelector('.model-select');
+            input.value = item.id;
+            input.dataset.displayName = item.displayName;
+            input.dataset.inputCost = item.inputCost;
+            input.dataset.outputCost = item.outputCost;
+            input.dataset.isFree = item.isFree;
+            if (item.supportsTools !== undefined) {
+                input.dataset.supportsTools = item.supportsTools;
+            } else {
+                delete input.dataset.supportsTools;
             }
-        };
+            combo.querySelector('.model-combo-label').textContent = item.label;
+            updateToolBadge(combo);
 
-        document.querySelectorAll('.model-select').forEach((select) => {
-            select.addEventListener('change', () => {
-                updateToolBadge(select);
-                const option = select.selectedOptions[0];
-                const row = select.closest('tr');
-                if (!option || !row || !option.dataset.displayName) {
-                    return;
-                }
-
+            // 表示名・単価・無料フラグを自動入力する（従来のselectと同じ挙動）
+            const row = combo.closest('tr');
+            if (row && item.displayName) {
                 const displayName = row.querySelector('[name$="[display_name]"]');
                 const inputCost = row.querySelector('[name$="[input_cost_per_1m]"]');
                 const outputCost = row.querySelector('[name$="[output_cost_per_1m]"]');
                 const isFree = row.querySelector('[name$="[is_free]"]');
-
                 if (displayName) {
-                    displayName.value = option.dataset.displayName;
+                    displayName.value = item.displayName;
                 }
                 if (inputCost) {
-                    inputCost.value = option.dataset.inputCost || '0';
+                    inputCost.value = item.inputCost || '0';
                 }
                 if (outputCost) {
-                    outputCost.value = option.dataset.outputCost || '0';
+                    outputCost.value = item.outputCost || '0';
                 }
                 if (isFree) {
-                    isFree.checked = option.dataset.isFree === '1';
+                    isFree.checked = item.isFree === '1';
+                }
+            }
+            closePanel();
+        };
+
+        const filteredItems = (keyword, sort) => {
+            const needle = keyword.trim().toLowerCase();
+            const items = catalog.filter((item) => !needle || (item.id + ' ' + item.displayName + ' ' + item.label).toLowerCase().includes(needle));
+            if (sort === 'cost-asc' || sort === 'cost-desc') {
+                const direction = sort === 'cost-asc' ? 1 : -1;
+                return items.slice().sort((a, b) => (optionCost(a) - optionCost(b)) * direction || a.id.localeCompare(b.id));
+            }
+            return items;
+        };
+
+        const costLabel = (item) => {
+            if (item.isFree === '1') {
+                return '無料';
+            }
+            const inputCost = parseFloat(item.inputCost || '0');
+            const outputCost = parseFloat(item.outputCost || '0');
+            if (!inputCost && !outputCost) {
+                return '';
+            }
+            return '$' + inputCost + '/$' + outputCost;
+        };
+
+        const openPanel = (combo) => {
+            closePanel();
+            const toggle = combo.querySelector('.model-combo-toggle');
+            const input = combo.querySelector('.model-select');
+            const panel = document.createElement('div');
+            panel.className = 'model-combo-panel';
+
+            const search = document.createElement('input');
+            search.type = 'text';
+            search.className = 'model-combo-search';
+            search.placeholder = '検索（名前・ID）';
+            search.autocomplete = 'off';
+
+            const toolbar = document.createElement('div');
+            toolbar.className = 'model-combo-toolbar';
+            const sort = document.createElement('select');
+            sort.className = 'model-combo-sort';
+            sort.setAttribute('aria-label', '並び替え');
+            [['default', '並び: デフォルト'], ['cost-asc', 'コスト安い順'], ['cost-desc', 'コスト高い順']].forEach(([value, text]) => {
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = text;
+                sort.appendChild(opt);
+            });
+            const count = document.createElement('span');
+            count.className = 'muted model-combo-count';
+            toolbar.appendChild(sort);
+            toolbar.appendChild(count);
+
+            const list = document.createElement('div');
+            list.className = 'model-combo-list';
+            list.setAttribute('role', 'listbox');
+
+            panel.appendChild(search);
+            panel.appendChild(toolbar);
+            panel.appendChild(list);
+            document.body.appendChild(panel);
+
+            const rect = toggle.getBoundingClientRect();
+            const width = Math.min(Math.max(rect.width, 400), window.innerWidth - 16);
+            panel.style.width = width + 'px';
+            panel.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
+            panel.style.top = Math.min(rect.bottom + 4, window.innerHeight - 360) + 'px';
+
+            sort.value = lastSort;
+            let highlightIndex = -1;
+
+            const renderList = () => {
+                const items = filteredItems(search.value, sort.value);
+                count.textContent = search.value.trim() ? items.length + '件' : '';
+                list.replaceChildren();
+                highlightIndex = items.length > 0 ? 0 : -1;
+                items.slice(0, 200).forEach((item, index) => {
+                    const row = document.createElement('div');
+                    row.className = 'model-combo-item' + (index === highlightIndex ? ' highlighted' : '') + (item.id === input.value ? ' current' : '');
+                    row.setAttribute('role', 'option');
+                    const name = document.createElement('span');
+                    name.className = 'model-combo-item-label';
+                    name.textContent = item.label;
+                    row.appendChild(name);
+                    const cost = costLabel(item);
+                    if (cost) {
+                        const costEl = document.createElement('span');
+                        costEl.className = 'model-combo-item-cost' + (item.isFree === '1' ? ' free' : '');
+                        costEl.textContent = cost;
+                        row.appendChild(costEl);
+                    }
+                    row.addEventListener('click', () => choose(combo, item));
+                    row.addEventListener('mouseenter', () => {
+                        highlightIndex = index;
+                        list.querySelectorAll('.model-combo-item').forEach((el, i) => el.classList.toggle('highlighted', i === index));
+                    });
+                    row._item = item;
+                    list.appendChild(row);
+                });
+                if (items.length > 200) {
+                    const more = document.createElement('div');
+                    more.className = 'model-combo-more muted';
+                    more.textContent = '他 ' + (items.length - 200) + ' 件（検索で絞り込んでください）';
+                    list.appendChild(more);
+                }
+            };
+
+            const moveHighlight = (delta) => {
+                const rows = Array.from(list.querySelectorAll('.model-combo-item'));
+                if (rows.length === 0) {
+                    return;
+                }
+                highlightIndex = (highlightIndex + delta + rows.length) % rows.length;
+                rows.forEach((el, i) => el.classList.toggle('highlighted', i === highlightIndex));
+                rows[highlightIndex].scrollIntoView({block: 'nearest'});
+            };
+
+            search.addEventListener('input', renderList);
+            sort.addEventListener('change', () => {
+                lastSort = sort.value;
+                renderList();
+            });
+            search.addEventListener('keydown', (event) => {
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    moveHighlight(1);
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    moveHighlight(-1);
+                } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    const rows = list.querySelectorAll('.model-combo-item');
+                    if (rows[highlightIndex] && rows[highlightIndex]._item) {
+                        choose(combo, rows[highlightIndex]._item);
+                    }
+                } else if (event.key === 'Escape') {
+                    closePanel();
+                    toggle.focus();
+                }
+            });
+
+            renderList();
+            search.focus();
+            openState = {panel, combo};
+        };
+
+        // パネル外クリック・スクロール・リサイズで閉じる
+        document.addEventListener('click', (event) => {
+            if (openState && !openState.panel.contains(event.target) && !openState.combo.contains(event.target)) {
+                closePanel();
+            }
+        });
+        window.addEventListener('scroll', closePanel, true);
+        window.addEventListener('resize', closePanel);
+
+        combos.forEach((combo) => {
+            updateToolBadge(combo);
+            combo.querySelector('.model-combo-toggle').addEventListener('click', () => {
+                if (openState && openState.combo === combo) {
+                    closePanel();
+                } else {
+                    openPanel(combo);
                 }
             });
         });
-
-        if (templateOptions.length > 0) {
-            rebuildSelects();
-            let filterTimer = null;
-            filterInput?.addEventListener('input', () => {
-                clearTimeout(filterTimer);
-                filterTimer = setTimeout(rebuildSelects, 150);
-            });
-            sortSelect?.addEventListener('change', rebuildSelects);
-        }
     }
 
     function setupChat() {
