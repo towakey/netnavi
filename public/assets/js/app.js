@@ -241,7 +241,12 @@
                 closePanel();
             }
         });
-        window.addEventListener('scroll', closePanel, true);
+        window.addEventListener('scroll', (event) => {
+            // パネル内のリストスクロールでは閉じず、ページ側のスクロールでのみ閉じる
+            if (openState && (!(event.target instanceof Node) || !openState.panel.contains(event.target))) {
+                closePanel();
+            }
+        }, true);
         window.addEventListener('resize', closePanel);
 
         combos.forEach((combo) => {
