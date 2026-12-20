@@ -21,6 +21,12 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - `config/env.php`、`storage/app.key`、SQLite DB、バックアップ、ログ、モデル一覧キャッシュ、ローカルスキルはアップロードしない
 - 公開側の `bootstrap-path.php` は `/home/kyosserver/netnavi/app/bootstrap.php` を参照する
 
+## ワンクリックアップデート
+
+- SettingsのアップデートカードからGitHub最新コミットで本番コードを更新できる。`UpdateService`がzipをダウンロード・検証・展開し、上書きコピー（削除なし）+マイグレーション実行する
+- 前提: `config/env.php` の `NETNAVI_PUBLIC_PATH`（公開側の絶対パス）。デプロイスクリプトは `storage/deployed-commit.txt` にコミットハッシュを記録する
+- View内では `$this` は使えない（静的render+extract方式）。変数はコントローラから渡す。フォーム確認ダイアログはCSPのため `data-confirm` 属性+app.jsで処理する
+
 ## Skill Center
 
 - ローカルスキルは `storage/skills/<skill-name>/SKILL.md` 形式。UIから貼り付け登録またはスキャンする
