@@ -354,6 +354,8 @@
             default_allow: '自動実行',
         };
 
+        let runToolEvents = [];
+
         const appendToolStatus = (event) => {
             const el = document.createElement('div');
             el.className = 'tool-event running';
@@ -371,6 +373,7 @@
             el.append(label, detail);
             messageList.appendChild(el);
             toolStatusQueue.push(el);
+            runToolEvents.push(el);
             scrollToEnd();
         };
 
@@ -400,6 +403,23 @@
                 const suffix = label.dataset.authzSuffix || '';
                 label.textContent = `${event.name || event.tool}: ${event.status === 'success' ? '完了' : '失敗'}${suffix}`;
             }
+        };
+
+        // 完了したツール通知を折りたたみ、回答が読みやすいようにする
+        const collapseToolEvents = () => {
+            const events = runToolEvents.filter((el) => el.isConnected && !el.closest('.tool-run-details'));
+            runToolEvents = [];
+            if (events.length === 0) {
+                return;
+            }
+            const details = document.createElement('details');
+            details.className = 'tool-run-details';
+            const failures = events.filter((el) => el.classList.contains('failed')).length;
+            const summary = document.createElement('summary');
+            summary.textContent = `ツール実行記録（${events.length}件${failures > 0 ? `・失敗${failures}件` : ''}）`;
+            details.appendChild(summary);
+            events[0].before(details);
+            events.forEach((el) => details.appendChild(el));
         };
 
         const setInputEnabled = (enabled) => {
@@ -548,6 +568,11 @@
 
         const processEvent = (event, assistantBody) => {
             if (event.type === 'delta') {
+                // ツール通知より回答が後に来る自然な順序にするため、回答バブルを末尾へ移す
+                const bubble = assistantBody.closest('.message');
+                if (bubble && messageList.lastElementChild !== bubble) {
+                    messageList.appendChild(bubble);
+                }
                 assistantBody.textContent += event.content || '';
                 scrollToEnd();
                 return;
@@ -573,6 +598,7 @@
                 return;
             }
             if (event.type === 'done') {
+                collapseToolEvents();
                 if (event.result && event.result.conversation_id) {
                     conversationInput.value = event.result.conversation_id;
                 }
@@ -601,6 +627,7 @@
             }
 
             errorBox.textContent = '';
+            runToolEvents = [];
             appendMessage('user', message);
             const assistantBody = appendMessage('assistant', '');
             input.value = '';
@@ -627,6 +654,7 @@
                 // 承認待ちカードが出ている間は入力を再開しない。
                 if (!document.getElementById('approval-card')) {
                     setInputEnabled(true);
+                    collapseToolEvents();
                 }
                 scrollToEnd();
             }

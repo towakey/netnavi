@@ -629,6 +629,27 @@ label {
     color: var(--red);
 }
 
+.tool-run-details {
+    margin: 0.4rem 0;
+}
+
+.tool-run-details > summary {
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.78rem;
+    padding: 0.2rem 0.3rem;
+    user-select: none;
+}
+
+.tool-run-details > summary:hover {
+    color: var(--text);
+}
+
+.tool-run-details .tool-event {
+    margin-left: 0.8rem;
+    opacity: 0.85;
+}
+
 .tool-event {
     margin: 0.3rem 1rem;
     padding: 0.45rem 0.7rem;
