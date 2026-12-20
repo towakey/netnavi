@@ -1733,4 +1733,82 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     $clean($updateRoot);
 }
 
-echo "All tests passed.\n";
+// ---- WeatherTool: 地名解決・予報整形・キャッシュ ----
+{
+    $geoJson = json_encode([['lat' => '34.6275', 'lon' => '133.5870', 'display_name' => '矢掛町, 小田郡, 岡山県, 日本']]);
+    $forecastJson = json_encode([
+        'timezone' => 'Asia/Tokyo',
+        'current_weather' => ['temperature' => 6.2, 'weathercode' => 3, 'windspeed' => 7.9, 'time' => '2026-12-21T00:00'],
+        'daily' => [
+            'time' => ['2026-12-21', '2026-12-22'],
+            'weathercode' => [3, 0],
+            'temperature_2m_max' => [10.9, 12.6],
+            'temperature_2m_min' => [4.8, 3.4],
+            'precipitation_probability_max' => [8, 0],
+        ],
+    ]);
+
+    $makeHttp = function (?string $geo, ?string $fc) use (&$calls) {
+        return function (string $url) use ($geo, $fc, &$calls) {
+            $calls[] = $url;
+            if (str_contains($url, 'nominatim')) {
+                return ['status' => 200, 'body' => $geo ?? '[]'];
+            }
+            return ['status' => 200, 'body' => $fc ?? '{}'];
+        };
+    };
+
+    $cacheFile = sys_get_temp_dir() . '/netnavi-geocode-test-' . getmypid() . '.json';
+    @unlink($cacheFile);
+
+    // 正常系: 地名解決+予報の整形
+    $calls = [];
+    $tool = new App\Tools\WeatherTool($makeHttp($geoJson, $forecastJson), $cacheFile);
+    $out = $tool->execute(['location' => '矢掛町'], 1);
+    check($out['found'] === true, '天気: 地点が解決されること');
+    check($out['resolved_location'] === '矢掛町, 小田郡, 岡山県, 日本', '天気: 解決地名が入ること');
+    check($out['current']['weather'] === '曇り', '天気: 現在の天気が日本語ラベルであること');
+    check($out['current']['temperature'] === 6.2, '天気: 現在の気温が入ること');
+    check(count($out['daily']) === 2, '天気: 日別予報が入ること');
+    check($out['daily'][0]['weather'] === '曇り' && $out['daily'][1]['weather'] === '快晴', '天気: weathercodeが日本語化されること');
+    check($out['daily'][0]['precipitation_probability'] === 8, '天気: 降水確率が入ること');
+    check(count($calls) === 2, '天気: 地名解決と予報の2回だけ外部アクセスすること');
+    check(str_contains($calls[0], urlencode('矢掛町')), '天気: 地名がURLエンコードされること');
+
+    // キャッシュ: 2回目は地名解決を呼ばない
+    $calls = [];
+    $out2 = $tool->execute(['location' => '矢掛町'], 1);
+    check(count($calls) === 1, '天気: キャッシュ利用で地名解決を再呼出しないこと');
+    check($out2['found'] === true, '天気: キャッシュでも解決できること');
+
+    // 地点未解決: found=falseで例外にしない（LLMが別表記で再試行できるよう）
+    $tool404 = new App\Tools\WeatherTool($makeHttp(null, $forecastJson), sys_get_temp_dir() . '/netnavi-geocode-test2-' . getmypid() . '.json');
+    $out3 = $tool404->execute(['location' => 'xyzzy'], 1);
+    check($out3['found'] === false, '天気: 未解決でfound=falseになること');
+    check(str_contains($out3['message'], '見つかりません'), '天気: 未解決メッセージがあること');
+
+    // 外部API障害: 例外（ToolServiceが失敗として扱う）
+    $toolDown = new App\Tools\WeatherTool(fn (string $url) => ['status' => 503, 'body' => ''], sys_get_temp_dir() . '/netnavi-geocode-test3-' . getmypid() . '.json');
+    $threw = false;
+    try {
+        $toolDown->execute(['location' => '東京'], 1);
+    } catch (RuntimeException $e) {
+        $threw = true;
+    }
+    check($threw, '天気: API障害時は例外になること');
+
+    // 入力バリデーション
+    $threw = false;
+    try {
+        $tool->execute([], 1);
+    } catch (InvalidArgumentException $e) {
+        $threw = true;
+    }
+    check($threw, '天気: location必須であること');
+    check($tool->permissionLevel() === 'safe' && $tool->dangerous() === false, '天気: 自動実行可能でdangerousでないこと');
+
+    @unlink($cacheFile);
+}
+
+echo "All tests passed.
+";

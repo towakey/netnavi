@@ -43,6 +43,7 @@ use App\Tools\DatetimeTool;
 use App\Tools\MemorySaveTool;
 use App\Tools\MemorySearchTool;
 use App\Tools\ScheduleCreateTool;
+use App\Tools\WeatherTool;
 use App\Tools\ScheduleSearchTool;
 use App\Tools\WebSearchTool;
 
@@ -155,6 +156,7 @@ final class ServiceFactory
             new ScheduleSearchTool($schedules),
             new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
             new WebSearchTool(self::searchService($app)),
+            new WeatherTool(null, $app->root('storage/cache/geocode-cache.json')),
         ];
         foreach (self::mcpService($app)->proxies() as $proxy) {
             $tools[] = $proxy;
@@ -199,9 +201,14 @@ final class ServiceFactory
             $app->logger()
         );
 
+        $toolService = self::toolService($app);
+        // 新規追加ツールが未登録だと権限解決で安全側（要承認）に倒れるため、
+        // 実行経路の入口で必ず定義を同期する。
+        $toolService->sync();
+
         return new AgentService(
             new AgentRunRepository($app->db()),
-            self::toolService($app),
+            $toolService,
             $models,
             $usage,
             $llm,
