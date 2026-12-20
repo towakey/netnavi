@@ -65,4 +65,9 @@ return [
     'marketplace' => [
         'github_repos' => array_values(array_filter(array_map('trim', explode(',', (string)$value('NETNAVI_MARKETPLACE_REPOS', 'anthropics/skills'))))),
     ],
+    'update' => [
+        'public_path' => (string)$value('NETNAVI_PUBLIC_PATH', ''),
+        'repo' => (string)$value('UPDATE_REPO', 'towakey/netnavi'),
+        'branch' => (string)$value('UPDATE_BRANCH', 'main'),
+    ],
 ];

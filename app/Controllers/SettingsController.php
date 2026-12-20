@@ -71,7 +71,7 @@ final class SettingsController
             'searchProviderStatus' => ServiceFactory::searchService($this->app)->providerStatus(),
             'currentSearchProvider' => (new SystemSettingRepository($this->app->db()))->get('search_provider', 'html'),
             'updateStatus' => UpdateService::fromApp($this->app)->status(isset($_GET['refresh_update'])),
-            'updateRepo' => (string)$this->app->config('UPDATE_REPO', 'towakey/netnavi'),
+            'updateRepo' => (string)$this->app->config('update.repo', 'towakey/netnavi'),
         ]);
     }
 

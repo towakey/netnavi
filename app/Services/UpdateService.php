@@ -29,8 +29,8 @@ final class UpdateService
     {
         return new self(
             $app,
-            (string)($app->config('UPDATE_REPO') ?: 'towakey/netnavi'),
-            (string)($app->config('UPDATE_BRANCH') ?: 'main'),
+            (string)$app->config('update.repo', 'towakey/netnavi'),
+            (string)$app->config('update.branch', 'main'),
         );
     }
 
@@ -103,7 +103,7 @@ final class UpdateService
         if (preg_match('/\A[0-9a-f]{7,40}\z/', $sha) !== 1) {
             throw new RuntimeException('不正なコミットハッシュです');
         }
-        $publicPath = trim((string)$this->app->config('NETNAVI_PUBLIC_PATH'));
+        $publicPath = trim((string)$this->app->config('update.public_path', ''));
         if ($publicPath === '') {
             throw new RuntimeException('NETNAVI_PUBLIC_PATH が config/env.php に設定されていません');
         }
