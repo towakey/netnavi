@@ -10,6 +10,11 @@
         });
     });
 
+    // PWAインストール用の最小Service Worker（キャッシュなし・認証画面を汚染しない）
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+
     setupModelSettings();
     setupChat();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
