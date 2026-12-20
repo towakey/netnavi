@@ -43,6 +43,13 @@ use App\Tools\DatetimeTool;
 use App\Tools\MemorySaveTool;
 use App\Tools\MemorySearchTool;
 use App\Tools\ScheduleCreateTool;
+use App\Tools\CalculatorTool;
+use App\Tools\FileDeleteTool;
+use App\Tools\FileListTool;
+use App\Tools\FileReadTool;
+use App\Tools\FileWriteTool;
+use App\Tools\ReadUrlTool;
+use App\Tools\WikipediaTool;
 use App\Tools\WeatherTool;
 use App\Tools\ScheduleSearchTool;
 use App\Tools\WebSearchTool;
@@ -157,6 +164,13 @@ final class ServiceFactory
             new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
             new WebSearchTool(self::searchService($app)),
             new WeatherTool(null, $app->root('storage/cache/geocode-cache.json')),
+            new CalculatorTool(),
+            new WikipediaTool(),
+            new ReadUrlTool(),
+            new FileReadTool($app->root('storage/workspace')),
+            new FileWriteTool($app->root('storage/workspace')),
+            new FileListTool($app->root('storage/workspace')),
+            new FileDeleteTool($app->root('storage/workspace')),
         ];
         foreach (self::mcpService($app)->proxies() as $proxy) {
             $tools[] = $proxy;

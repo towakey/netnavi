@@ -1810,5 +1810,90 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     @unlink($cacheFile);
 }
 
+// ---- 新ツール群: calculator / wikipedia / file tools ----
+{
+    // calculator
+    $calc = new App\Tools\CalculatorTool();
+    check(abs($calc->execute(['expression' => '(100+250)*1.1'], 1)['result'] - 385.0) < 0.000001, '計算: 括弧と小数');
+    check($calc->execute(['expression' => '2^3^2'], 1)['result'] == 512.0, '計算: 累乗は右結合');
+    check($calc->execute(['expression' => '10%3'], 1)['result'] == 1.0, '計算: 剰余');
+    check(abs($calc->execute(['expression' => 'sqrt(2)'], 1)['result'] - 1.41421356) < 0.0001, '計算: sqrt');
+    check($calc->execute(['expression' => '-3+5'], 1)['result'] == 2.0, '計算: 単項マイナス');
+    check($calc->execute(['expression' => 'floor(3.9)'], 1)['result'] == 4.0 - 1.0, '計算: floor');
+    $divZero = false;
+    try { $calc->execute(['expression' => '1/0'], 1); } catch (InvalidArgumentException $e) { $divZero = true; }
+    check($divZero, '計算: 0除算はエラー');
+    $evil = false;
+    try { $calc->execute(['expression' => 'system("ls")'], 1); } catch (Throwable $e) { $evil = true; }
+    check($evil, '計算: 関数インジェクションは拒否');
+    check($calc->permissionLevel() === 'safe', '計算: safe権限');
+
+    // wikipedia（モック）
+    $searchJson = json_encode(['query' => ['search' => [
+        ['title' => 'PHP'],
+        ['title' => 'PHP (曖昧さ回避)'],
+    ]]]);
+    $extractJson = json_encode(['query' => ['pages' => ['123' => ['title' => 'PHP', 'extract' => 'PHPは汎用スクリプト言語である。']]]]);
+    $wiki = new App\Tools\WikipediaTool(function (string $url) use ($searchJson, $extractJson) {
+        if (str_contains($url, 'list=search')) {
+            return ['status' => 200, 'body' => $searchJson];
+        }
+        return ['status' => 200, 'body' => $extractJson];
+    });
+    $wout = $wiki->execute(['query' => 'PHP'], 1);
+    check($wout['found'] === true && $wout['title'] === 'PHP', 'wikipedia: 記事が取得できること');
+    check(str_contains($wout['extract'], 'スクリプト言語'), 'wikipedia: 本文が入ること');
+    check($wout['other_candidates'] === ['PHP (曖昧さ回避)'], 'wikipedia: 他候補が返ること');
+    check(str_contains($wout['url'], 'ja.wikipedia.org/wiki/PHP'), 'wikipedia: URLが返ること');
+
+    $wikiEmpty = new App\Tools\WikipediaTool(fn (string $url) => ['status' => 200, 'body' => json_encode(['query' => ['search' => []]])]);
+    check($wikiEmpty->execute(['query' => 'xyzzy'], 1)['found'] === false, 'wikipedia: 0件でfound=false');
+    check($wiki->permissionLevel() === 'approval', 'wikipedia: 承認権限');
+
+    // file tools（一時ワークスペース）
+    $wsRoot = sys_get_temp_dir() . '/netnavi-ws-test-' . getmypid();
+    $read = new App\Tools\FileReadTool($wsRoot);
+    $write = new App\Tools\FileWriteTool($wsRoot);
+    $list = new App\Tools\FileListTool($wsRoot);
+    $delete = new App\Tools\FileDeleteTool($wsRoot);
+
+    $wo = $write->execute(['filename' => 'memo.txt', 'content' => 'テスト内容'], 1);
+    check($wo['saved'] === true && $wo['overwritten'] === false, 'ファイル: 新規保存');
+    check($read->execute(['filename' => 'memo.txt'], 1)['content'] === 'テスト内容', 'ファイル: 読み込み');
+    $write->execute(['filename' => 'memo.txt', 'content' => '追記', 'mode' => 'append'], 1);
+    check($read->execute(['filename' => 'memo.txt'], 1)['content'] === 'テスト内容追記', 'ファイル: 追記');
+    check($write->execute(['filename' => 'memo.txt', 'content' => '上書き'], 1)['overwritten'] === true, 'ファイル: 上書き時フラグ');
+    $lo = $list->execute([], 1);
+    check($lo['count'] === 1 && $lo['files'][0]['filename'] === 'memo.txt', 'ファイル: 一覧');
+
+    // トラバーサル拒否
+    foreach (['../evil.txt', '..\evil.txt', 'a/b.txt', '..'] as $bad) {
+        $rejected = false;
+        try { $write->execute(['filename' => $bad, 'content' => 'x'], 1); } catch (InvalidArgumentException $e) { $rejected = true; }
+        check($rejected, 'ファイル: トラバーサル拒否 ' . $bad);
+    }
+    check(!is_file(sys_get_temp_dir() . '/evil.txt'), 'ファイル: ワークスペース外に書き出されないこと');
+
+    // 削除
+    check($delete->execute(['filename' => 'memo.txt'], 1)['deleted'] === true, 'ファイル: 削除');
+    check($read->execute(['filename' => 'memo.txt'], 1)['found'] === false, 'ファイル: 削除後は見つからない');
+    check($delete->dangerous() === true, 'ファイル: 削除はdangerous');
+    check($write->permissionLevel() === 'approval' && $read->permissionLevel() === 'safe', 'ファイル: 権限レベル');
+
+    // read_url入力バリデーション
+    $readUrl = new App\Tools\ReadUrlTool();
+    $threw = false;
+    try { $readUrl->execute([], 1); } catch (InvalidArgumentException $e) { $threw = true; }
+    check($threw, 'read_url: url必須');
+    check($readUrl->permissionLevel() === 'approval', 'read_url: 承認権限');
+
+    // 後始末
+    if (is_dir($wsRoot)) {
+        foreach (glob($wsRoot . '/*/*') ?: [] as $f) { @unlink($f); }
+        foreach (glob($wsRoot . '/*') ?: [] as $d) { @rmdir($d); }
+        @rmdir($wsRoot);
+    }
+}
+
 echo "All tests passed.
 ";

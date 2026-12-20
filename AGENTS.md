@@ -48,6 +48,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - ツール権限は3モード（毎回確認/セッション中のみ許可/常時許可）で`tool_permissions`に永続化。セッション許可の実体はPHPセッション内の`tool_session_grants`で会話/実行スコープ単位。判定は`PermissionManager::decide`に集約し、AgentServiceは必ずこれを経由する
 - `ToolInterface::dangerous()`がtrueのツール（MCPはアノテーション`destructiveHint`または名前ベースのポリシーで判定）は常時許可でも毎回確認を強制。権限変更は認証+CSRF済みのAgentControllerのみが行い、AIからは変更できない
 - MCPツールの定義変更（スキーマ/アノテーション）はハッシュ不一致で権限が自動失効し、サーバー削除時は全権限を除去する
+- 他の内蔵ツール: calculator（再帰下降パーサ、eval不使用）、wikipedia_search（MediaWiki API、キー不要）、read_url（PageFetcher経由でSSRF防御済み）、file_read/file_write/file_list/file_delete（storage/workspace/<userId>/ 内に限定、パストラバーサル拒否、削除はdangerous）。外部送信系はapproval、ローカル読み取り系はsafe
 - 天気予報は専用ツール `weather_forecast`（Nominatimで地名解決→Open-Meteoで予報、共にキー不要）。Web検索ではカバーできない。地名解決は storage/cache/geocode-cache.json にキャッシュ
 - Web検索は`SearchProviderInterface`経由（html=DuckDuckGo/Bing、brave=要APIキー）。`SearchService`が関連性を日本語バイグラム被覆率で採点し、閾値未満はLLMへ渡さない（「有効な検索結果なし」を返す）。`PageFetcher`はSSRF防御（IPピン留め・プライベート拒否・リダイレクト毎検証）つきで本文を取得し、地域/日付不一致と情報源間の数値矛盾を検出する
 - OpenRouterのエラーは`OpenRouterException`で分類（上流/OpenRouter429、認証、残高、混雑等）。リトライはRetry-After優先+指数バックオフ（最大3回・1回の待機は15秒上限）。429連続失敗でモデルごとにクールダウン。`storage/cache/openrouter.lock`で同時リクエストを直列化
