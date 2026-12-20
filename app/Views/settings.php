@@ -192,7 +192,7 @@
 
         <div class="card">
             <h2>アップデート</h2>
-            <p class="muted">GitHubリポジトリ（<?= e((string)$this->app->config('UPDATE_REPO', 'towakey/netnavi')) ?>）の最新コミットを確認し、ワンクリックで本番コードを更新します。</p>
+            <p class="muted">GitHubリポジトリ（<?= e($updateRepo ?? 'towakey/netnavi') ?>）の最新コミットを確認し、ワンクリックで本番コードを更新します。</p>
             <?php if ($updateStatus['error'] !== null): ?>
                 <p class="warning-text">更新確認に失敗しました: <?= e($updateStatus['error']) ?></p>
             <?php endif; ?>
@@ -205,7 +205,7 @@
             </dl>
             <?php if ($updateStatus['update_available'] && $updateStatus['latest'] !== null): ?>
                 <p class="warning-text">更新があります。</p>
-                <form method="post" action="settings.php" onsubmit="return confirm('本番コードをGitHubの最新コミットで上書きします。よろしいですか？');">
+                <form method="post" action="settings.php" data-confirm="本番コードをGitHubの最新コミットで上書きします。よろしいですか？">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="apply_update">
                     <input type="hidden" name="sha" value="<?= e($updateStatus['latest']['sha']) ?>">

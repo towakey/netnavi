@@ -1,6 +1,15 @@
 (() => {
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
+    // data-confirm付きフォームは送信前に確認ダイアログを出す（CSPによりインラインhandlerは使えない）
+    document.querySelectorAll('form[data-confirm]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!window.confirm(form.dataset.confirm)) {
+                event.preventDefault();
+            }
+        });
+    });
+
     setupModelSettings();
     setupChat();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
