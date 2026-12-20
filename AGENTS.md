@@ -25,6 +25,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 
 - SettingsのアップデートカードからGitHub最新コミットで本番コードを更新できる。`UpdateService`がzipをダウンロード・検証・展開し、上書きコピー（削除なし）+マイグレーション実行する
 - 前提: `config/env.php` の `NETNAVI_PUBLIC_PATH`（公開側の絶対パス）。デプロイスクリプトは `storage/deployed-commit.txt` にコミットハッシュを記録する
+- env値は `config/config.php` でネスト構造にマッピングしないと `$app->config()` から読めない（生envキーは届かない）
 - View内では `$this` は使えない（静的render+extract方式）。変数はコントローラから渡す。フォーム確認ダイアログはCSPのため `data-confirm` 属性+app.jsで処理する
 
 ## Skill Center
