@@ -31,6 +31,10 @@ if ($user !== null) {
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
     <link rel="stylesheet" href="assets/css/app.css?v=<?= e((string)$assetVersion) ?>">
+<?php if ($currentPage === 'chat.php'): ?>
+    <script src="assets/vendor/marked.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
+    <script src="assets/vendor/purify.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
+<?php endif; ?>
     <script src="assets/js/app.js?v=<?= e((string)$assetVersion) ?>" defer></script>
 </head>
 <body>

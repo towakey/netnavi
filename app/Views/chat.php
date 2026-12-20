@@ -57,7 +57,11 @@
                         <span><?= $message['role'] === 'user' ? e($user['display_name']) : e($personality['name'] ?? 'NETNAVI') ?></span>
                         <time><?= e($message['created_at']) ?></time>
                     </div>
-                    <div class="message-body"><?= nl2br(e($message['content'])) ?></div>
+                    <div class="message-body"><?php
+                        // assistantはクライアント側でMarkdown再描画するため生の改行を残す。
+                        // （nl2brするとtextContent取得時に改行が失われる）
+                        echo $message['role'] === 'assistant' ? e($message['content']) : nl2br(e($message['content']));
+                    ?></div>
                 </article>
             <?php endforeach; ?>
         </div>

@@ -566,6 +566,34 @@
             scrollToEnd();
         };
 
+        // assistantの回答をMarkdownとして描画する。生テキストは要素のrawMarkdownに保持し、
+        // 描画後もtextContentが生のまま保たれるわけではない点に注意。
+        const renderMarkdownBody = (body) => {
+            const raw = typeof body.rawMarkdown === 'string' ? body.rawMarkdown : body.textContent;
+            if (!raw || !raw.trim() || typeof window.marked === 'undefined' || typeof window.DOMPurify === 'undefined') {
+                return;
+            }
+            const html = window.DOMPurify.sanitize(window.marked.parse(raw, {breaks: true, gfm: true}));
+            body.innerHTML = html;
+            body.classList.add('markdown-body');
+            body.querySelectorAll('a[href]').forEach((link) => {
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+            });
+        };
+
+        // ストリーミング中の再描画は高頻度になりうるので間引く
+        const scheduleMarkdownRender = (body) => {
+            if (body._mdTimer) {
+                return;
+            }
+            body._mdTimer = setTimeout(() => {
+                body._mdTimer = null;
+                renderMarkdownBody(body);
+                scrollToEnd();
+            }, 250);
+        };
+
         const processEvent = (event, assistantBody) => {
             if (event.type === 'delta') {
                 // ツール通知より回答が後に来る自然な順序にするため、回答バブルを末尾へ移す
@@ -573,7 +601,8 @@
                 if (bubble && messageList.lastElementChild !== bubble) {
                     messageList.appendChild(bubble);
                 }
-                assistantBody.textContent += event.content || '';
+                assistantBody.rawMarkdown = (assistantBody.rawMarkdown || '') + (event.content || '');
+                scheduleMarkdownRender(assistantBody);
                 scrollToEnd();
                 return;
             }
@@ -599,6 +628,11 @@
             }
             if (event.type === 'done') {
                 collapseToolEvents();
+                if (assistantBody._mdTimer) {
+                    clearTimeout(assistantBody._mdTimer);
+                    assistantBody._mdTimer = null;
+                }
+                renderMarkdownBody(assistantBody);
                 if (event.result && event.result.conversation_id) {
                     conversationInput.value = event.result.conversation_id;
                 }
@@ -608,6 +642,11 @@
                 throw new Error(event.error || '通信エラーが発生しました。');
             }
         };
+
+        // 履歴のassistantメッセージをMarkdown描画する。ユーザー発言は平文のまま。
+        messageList.querySelectorAll('.message.assistant .message-body').forEach((body) => {
+            renderMarkdownBody(body);
+        });
 
         // ページ表示時点で承認待ちがある場合は入力を止める。応答メッセージは承認操作時に作る。
         const initialCard = document.getElementById('approval-card');
