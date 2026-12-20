@@ -61,6 +61,7 @@ return [
     'OPENROUTER_APP_NAME' => 'NETNAVI',
     'NETNAVI_ALLOW_WEB_SETUP' => 'false',
     'NETNAVI_SESSION_SECURE_COOKIE' => 'true',
+    'NETNAVI_PUBLIC_PATH' => '/home/kyosserver/www/netnavi',
 ];
 PHP
 $SSH_CMD "$SSH_USER@$SSH_HOST" "if [ ! -f '$REMOTE_APP/config/env.php' ]; then cat > '$REMOTE_APP/config/env.php'; fi" < "$TMP_ENV"
@@ -68,6 +69,12 @@ rm -f "$TMP_ENV"
 
 echo "Running migrations..."
 $SSH_CMD "$SSH_USER@$SSH_HOST" "php '$REMOTE_APP/bin/netnavi.php' migrate"
+
+echo "Recording deployed commit..."
+COMMIT_HASH=$(cd /mnt/c/xampp/htdocs/netnavi && git rev-parse HEAD 2>/dev/null || echo "")
+if [ -n "$COMMIT_HASH" ]; then
+  $SSH_CMD "$SSH_USER@$SSH_HOST" "echo '$COMMIT_HASH' > '$REMOTE_APP/storage/deployed-commit.txt'"
+fi
 
 echo "Upload finished."
 echo "App: $REMOTE_APP"

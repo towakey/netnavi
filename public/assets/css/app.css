@@ -273,6 +273,10 @@ label {
     color: var(--yellow);
 }
 
+.success-text {
+    color: var(--green);
+}
+
 .primary-button,
 .secondary-button {
     display: inline-flex;
@@ -722,6 +726,29 @@ label {
 .settings-card label,
 .settings-stack form {
     margin-bottom: 0.5rem;
+}
+
+.update-status {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 10px;
+}
+
+.update-status div {
+    display: flex;
+    gap: 12px;
+}
+
+.update-status dt {
+    color: var(--muted);
+    min-width: 130px;
+    font-size: 0.85rem;
+}
+
+.update-status dd {
+    margin: 0;
+    font-size: 0.88rem;
 }
 
 .model-combo {

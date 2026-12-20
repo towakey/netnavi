@@ -19,4 +19,12 @@ return [
 
     // Force secure cookies in production HTTPS deployments. Empty means auto-detect.
     'NETNAVI_SESSION_SECURE_COOKIE' => '',
+
+    // Absolute path of the public web root. Required for the one-click update feature.
+    // Example on the production server: /home/kyosserver/www/netnavi
+    'NETNAVI_PUBLIC_PATH' => '',
+
+    // GitHub repository used by the update checker (owner/repo) and branch.
+    'UPDATE_REPO' => 'towakey/netnavi',
+    'UPDATE_BRANCH' => 'main',
 ];

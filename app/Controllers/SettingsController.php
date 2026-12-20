@@ -13,6 +13,7 @@ use App\Repositories\PersonalityRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
 use App\Services\OpenRouterService;
+use App\Services\UpdateService;
 
 final class SettingsController
 {
@@ -38,10 +39,11 @@ final class SettingsController
                     'models' => $this->updateModels(),
                     'openrouter' => $this->updateOpenRouterKey(),
                     'search' => $this->updateSearch(),
+                    'apply_update' => $this->applyUpdate(),
                     'password' => $this->changePassword((int)$auth->user()['id']),
                     default => throw new \InvalidArgumentException('不明な設定操作です。'),
                 };
-            } catch (\InvalidArgumentException $e) {
+            } catch (\InvalidArgumentException|\RuntimeException $e) {
                 set_flash($e->getMessage(), 'error');
             }
             redirect('settings.php');
@@ -68,6 +70,7 @@ final class SettingsController
             'passwordMinLength' => (int)$this->app->config('security.password_min_length', 12),
             'searchProviderStatus' => ServiceFactory::searchService($this->app)->providerStatus(),
             'currentSearchProvider' => (new SystemSettingRepository($this->app->db()))->get('search_provider', 'html'),
+            'updateStatus' => UpdateService::fromApp($this->app)->status(isset($_GET['refresh_update'])),
         ]);
     }
 
@@ -261,6 +264,23 @@ final class SettingsController
             'database_valid' => $databaseValid,
             'database_present' => $encrypted !== '',
         ];
+    }
+
+    private function applyUpdate(): void
+    {
+        $sha = trim((string)($_POST['sha'] ?? ''));
+        if ($sha === '') {
+            throw new \InvalidArgumentException('更新対象のコミットが指定されていません。');
+        }
+        $updater = UpdateService::fromApp($this->app);
+        // 改ざん防止: 直前に確認した最新コミットと一致する場合だけ適用する
+        $latest = $updater->latestCommit(true);
+        if (!hash_equals($latest['sha'], $sha)) {
+            throw new \InvalidArgumentException('更新対象が最新コミットと一致しません。再確認してください。');
+        }
+        $result = $updater->apply($sha);
+        $migrated = count($result['migrated'] ?? []);
+        set_flash('更新を適用しました（' . $result['copied'] . 'ファイルコピー' . ($migrated > 0 ? '・マイグレーション' . $migrated . '件適用' : '') . '）。', 'success');
     }
 
     private function changePassword(int $userId): void

@@ -1652,4 +1652,85 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     check($switch !== null && $switch['from'] === 'm1' && $switch['to'] === 'm2', '切替元・切替先が通知されること');
 }
 
+
+// ---- UpdateService: コミットハッシュ・zip展開・コピー ----
+{
+    $updateRoot = sys_get_temp_dir() . '/netnavi-update-test-' . getmypid();
+    @mkdir($updateRoot . '/storage/cache', 0755, true);
+    $updateApp = new App\Core\App($updateRoot, ['database.path' => ':memory:', 'UPDATE_REPO' => 'towakey/netnavi']);
+    $updater = new App\Services\UpdateService($updateApp, 'towakey/netnavi', 'main');
+
+    // currentCommit: 未作成→null、不正→null、正常→ハッシュ
+    check($updater->currentCommit() === null, 'コミット未記録ならnull');
+    file_put_contents($updateRoot . '/storage/deployed-commit.txt', "not-a-hash!!\n");
+    check($updater->currentCommit() === null, '不正なハッシュはnull');
+    file_put_contents($updateRoot . '/storage/deployed-commit.txt', "91b76a5deadbeef\n");
+    check($updater->currentCommit() === '91b76a5deadbeef', '正常なハッシュが読めること');
+
+    if (extension_loaded('zip')) {
+        $ref = new ReflectionClass(App\Services\UpdateService::class);
+        $extract = $ref->getMethod('extractZip');
+        $copyTree = $ref->getMethod('copyTree');
+
+        // extractZip: 正常zipの展開
+        $zipPath = $updateRoot . '/test.zip';
+        $zip = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('repo-sha/app/test.php', "<?php echo 1;");
+        $zip->addFromString('repo-sha/public/index.php', "<?php echo 2;");
+        $zip->close();
+        $destDir = $updateRoot . '/extract';
+        @mkdir($destDir, 0755, true);
+        $extract->invoke($updater, $zipPath, $destDir);
+        check(is_file($destDir . '/repo-sha/app/test.php'), 'zipが正常に展開されること');
+
+        // extractZip: パストラバーサルを拒否
+        $evilZip = $updateRoot . '/evil.zip';
+        $zip2 = new ZipArchive();
+        $zip2->open($evilZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip2->addFromString('../evil.php', "<?php echo 3;");
+        $zip2->close();
+        $rejected = false;
+        try {
+            $extract->invoke($updater, $evilZip, $destDir);
+        } catch (RuntimeException $e) {
+            $rejected = str_contains($e->getMessage(), '不正なパス');
+        }
+        check($rejected, 'パストラバーサルを含むzipを拒否すること');
+        check(!is_file($updateRoot . '/evil.php'), 'トラバーサルファイルが書き出されないこと');
+
+        // copyTree: 上書きのみ・削除なし・トップレベル除外
+        $srcRoot = $updateRoot . '/src';
+        $dstRoot = $updateRoot . '/dst';
+        @mkdir($srcRoot . '/app/Services', 0755, true);
+        @mkdir($srcRoot . '/public/assets', 0755, true);
+        @mkdir($dstRoot . '/app', 0755, true);
+        file_put_contents($srcRoot . '/app/Services/New.php', 'new');
+        file_put_contents($srcRoot . '/public/index.php', 'pub');
+        file_put_contents($dstRoot . '/storage-file.txt', 'keep me');
+        $copied = $copyTree->invoke($updater, $srcRoot, $dstRoot, ['public'], '');
+        check(is_file($dstRoot . '/app/Services/New.php'), 'copyTreeでファイルがコピーされること');
+        check(is_file($dstRoot . '/storage-file.txt'), 'copyTreeが既存ファイルを削除しないこと');
+        check(!is_file($dstRoot . '/public/index.php'), 'トップレベル除外が効くこと');
+    } else {
+        echo "skip: zip拡張なしのためzip系テストをスキップ\n";
+    }
+
+    // 後始末
+    $clean = function (string $dir) use (&$clean): void {
+        if (!is_dir($dir)) {
+            return;
+        }
+        foreach (scandir($dir) ?: [] as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . '/' . $item;
+            is_dir($path) ? $clean($path) : @unlink($path);
+        }
+        @rmdir($dir);
+    };
+    $clean($updateRoot);
+}
+
 echo "All tests passed.\n";

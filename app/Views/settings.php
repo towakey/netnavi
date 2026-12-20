@@ -190,6 +190,36 @@
             <button class="primary-button" type="submit">モデル設定を保存</button>
         </form>
 
+        <div class="card">
+            <h2>アップデート</h2>
+            <p class="muted">GitHubリポジトリ（<?= e((string)$this->app->config('UPDATE_REPO', 'towakey/netnavi')) ?>）の最新コミットを確認し、ワンクリックで本番コードを更新します。</p>
+            <?php if ($updateStatus['error'] !== null): ?>
+                <p class="warning-text">更新確認に失敗しました: <?= e($updateStatus['error']) ?></p>
+            <?php endif; ?>
+            <dl class="update-status">
+                <div><dt>適用中のコミット</dt><dd><?= $updateStatus['current'] !== null ? '<code>' . e(substr($updateStatus['current'], 0, 10)) . '</code>' : '<span class="muted">不明（手動デプロイ）</span>' ?></dd></div>
+                <?php if ($updateStatus['latest'] !== null): ?>
+                    <div><dt>GitHubの最新</dt><dd><code><?= e(substr($updateStatus['latest']['sha'], 0, 10)) ?></code> <?= e(mb_strimwidth(explode("
+", $updateStatus['latest']['message'])[0] ?? '', 0, 60, '…')) ?> <span class="muted"><?= e($updateStatus['latest']['date']) ?></span></dd></div>
+                <?php endif; ?>
+            </dl>
+            <?php if ($updateStatus['update_available'] && $updateStatus['latest'] !== null): ?>
+                <p class="warning-text">更新があります。</p>
+                <form method="post" action="settings.php" onsubmit="return confirm('本番コードをGitHubの最新コミットで上書きします。よろしいですか？');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="apply_update">
+                    <input type="hidden" name="sha" value="<?= e($updateStatus['latest']['sha']) ?>">
+                    <button class="primary-button" type="submit">今すぐ更新する</button>
+                    <a class="muted" href="settings.php?refresh_update=1">最新状態を再確認</a>
+                </form>
+            <?php elseif ($updateStatus['latest'] !== null): ?>
+                <p class="success-text">最新の状態です。</p>
+                <a class="muted" href="settings.php?refresh_update=1">最新状態を再確認</a>
+            <?php else: ?>
+                <a class="muted" href="settings.php?refresh_update=1">更新を確認</a>
+            <?php endif; ?>
+        </div>
+
         <form class="card" method="post" action="settings.php">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="password">
