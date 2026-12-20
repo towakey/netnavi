@@ -48,6 +48,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - ツール権限は3モード（毎回確認/セッション中のみ許可/常時許可）で`tool_permissions`に永続化。セッション許可の実体はPHPセッション内の`tool_session_grants`で会話/実行スコープ単位。判定は`PermissionManager::decide`に集約し、AgentServiceは必ずこれを経由する
 - `ToolInterface::dangerous()`がtrueのツール（MCPはアノテーション`destructiveHint`または名前ベースのポリシーで判定）は常時許可でも毎回確認を強制。権限変更は認証+CSRF済みのAgentControllerのみが行い、AIからは変更できない
 - MCPツールの定義変更（スキーマ/アノテーション）はハッシュ不一致で権限が自動失効し、サーバー削除時は全権限を除去する
+- 天気予報は専用ツール `weather_forecast`（Nominatimで地名解決→Open-Meteoで予報、共にキー不要）。Web検索ではカバーできない。地名解決は storage/cache/geocode-cache.json にキャッシュ
 - Web検索は`SearchProviderInterface`経由（html=DuckDuckGo/Bing、brave=要APIキー）。`SearchService`が関連性を日本語バイグラム被覆率で採点し、閾値未満はLLMへ渡さない（「有効な検索結果なし」を返す）。`PageFetcher`はSSRF防御（IPピン留め・プライベート拒否・リダイレクト毎検証）つきで本文を取得し、地域/日付不一致と情報源間の数値矛盾を検出する
 - OpenRouterのエラーは`OpenRouterException`で分類（上流/OpenRouter429、認証、残高、混雑等）。リトライはRetry-After優先+指数バックオフ（最大3回・1回の待機は15秒上限）。429連続失敗でモデルごとにクールダウン。`storage/cache/openrouter.lock`で同時リクエストを直列化
 - フォールバックは`model_settings.fallback_model_id`（カンマ区切り可）+`fallback_enabled`で設定し、`_fallback_models`制御キーでOpenRouterServiceがチェーン実行する。切替は有限で、同一モデルは繰り返さない。Tool使用中はカタログでツール対応が確認できるモデルのみ切替先にする。実モデルの価格でコスト計算し、`api_usage.retry_count`/`meta_json`に記録する
@@ -60,7 +61,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - 承認は条件付きUPDATEで原子的に取得してから実行する（二重承認・二重実行防止）。`approval_expires_at` を過ぎた承認待ちは失効
 - LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。空のargumentsは `[]` ではなく `{}` として送る（厳格なプロバイダ対策）
 - 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
-- ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する
+- ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する。ツール定義のDB同期（tool_definitions）は agentService 生成時に自動で行われる（未登録ツールは安全側で要承認扱いになるため）
 - モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
 
 ## セキュリティ
