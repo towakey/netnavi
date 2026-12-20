@@ -231,8 +231,11 @@
             });
 
             renderList();
-            search.focus();
-            openState = {panel, combo};
+            openState = {panel, combo, width: window.innerWidth};
+            // タッチデバイスで自動フォーカスすると仮想キーボードの表示でviewportが変わりパネルが閉じるため、PCのみフォーカスする
+            if (!window.matchMedia('(pointer: coarse)').matches) {
+                search.focus({preventScroll: true});
+            }
         };
 
         // パネル外クリック・スクロール・リサイズで閉じる
@@ -247,7 +250,12 @@
                 closePanel();
             }
         }, true);
-        window.addEventListener('resize', closePanel);
+        window.addEventListener('resize', () => {
+            // 仮想キーボードの開閉は高さだけ変わるため、幅が変わった時（回転等）だけ閉じる
+            if (openState && window.innerWidth !== openState.width) {
+                closePanel();
+            }
+        });
 
         combos.forEach((combo) => {
             updateToolBadge(combo);
