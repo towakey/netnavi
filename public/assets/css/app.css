@@ -230,6 +230,12 @@ label {
 }
 
 @media (min-width: 1051px) {
+    .page-header {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+    }
+
     .side-panel {
         position: sticky;
         top: 0;
@@ -349,10 +355,11 @@ label {
 }
 
 .main-panel {
+    --panel-padding: 2rem;
     position: relative;
     min-width: 0;
-    padding: 2rem;
-    overflow: hidden;
+    padding: var(--panel-padding);
+    overflow-x: clip;
 }
 
 .scanline {
@@ -374,24 +381,30 @@ label {
 
 .page-header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    margin-bottom: 1.5rem;
+    margin: calc(-1 * var(--panel-padding)) calc(-1 * var(--panel-padding)) 1rem;
+    border-bottom: 1px solid var(--line);
+    padding: 0.6rem var(--panel-padding);
+    background: rgba(4, 14, 26, 0.96);
+    backdrop-filter: blur(14px);
 }
 
 .page-header.compact {
-    margin-bottom: 1rem;
+    margin-bottom: 0.75rem;
 }
 
 .page-header h1 {
     margin: 0;
-    font-size: clamp(2rem, 4vw, 3.2rem);
+    font-size: clamp(1.4rem, 2.2vw, 2rem);
+    line-height: 1.1;
     letter-spacing: 0.04em;
 }
 
 .page-header p {
-    margin: 0.25rem 0 0;
+    margin: 0.1rem 0 0;
+    line-height: 1.35;
 }
 
 .eyebrow {
@@ -1543,7 +1556,7 @@ input[type="checkbox"] {
 
 @media (max-width: 680px) {
     .main-panel {
-        padding: 1rem;
+        --panel-padding: 1rem;
     }
 
     .side-panel {
