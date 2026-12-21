@@ -478,6 +478,21 @@ label {
     background: rgba(255, 92, 122, 0.12);
 }
 
+.main-panel > .flash[data-autohide] {
+    position: absolute;
+    top: 0.6rem;
+    right: var(--panel-padding);
+    left: var(--panel-padding);
+    z-index: 7;
+    margin: 0;
+    background: rgba(7, 39, 31, 0.96);
+    box-shadow: var(--shadow);
+}
+
+.main-panel > .flash.error[data-autohide] {
+    background: rgba(54, 12, 25, 0.96);
+}
+
 .flash[data-autohide] {
     transition: opacity 0.2s ease, transform 0.2s ease;
 }
