@@ -139,19 +139,19 @@ SSHが使えない場合は、一時的に `NETNAVI_ALLOW_WEB_SETUP` を `'true'
 
 ## Cron
 
-定期タスクの実行入口は `cron/run.php` です。ファイルロックでCronの重複起動を防ぎ、`scheduled_tasks` の条件付きUPDATEでタスクの二重取得を防ぎます。実行中に中断したタスクは30分後に再実行待ちまたは失敗へ回収されます。
+定期タスクの実行入口は `cron/run.php` です。ファイルロックでCronの重複起動を防ぎ、`scheduled_tasks` の条件付きUPDATEでタスクの二重取得を防ぎます。実行中に中断したタスクは30分後に再実行待ちまたは失敗へ回収されます。アプリ内では Settings のCron登録案内に、配置パス入りの登録コマンドと手順を表示します。
 
 ```bash
-php /home/ACCOUNT/netnavi/cron/run.php
+cd /home/ACCOUNT; /usr/local/bin/php /home/ACCOUNT/netnavi/cron/run.php >> /home/ACCOUNT/netnavi/storage/logs/cron.log 2>&1
 ```
 
-1分間隔で実行できる場合の例:
+5分間隔で実行できる場合の例:
 
 ```cron
-* * * * * php /home/ACCOUNT/netnavi/cron/run.php >> /home/ACCOUNT/netnavi/storage/logs/cron.log 2>&1
+*/5 * * * * cd /home/ACCOUNT; /usr/local/bin/php /home/ACCOUNT/netnavi/cron/run.php >> /home/ACCOUNT/netnavi/storage/logs/cron.log 2>&1
 ```
 
-さくらの共用サーバーではCron設定はコントロールパネル側で行ってください。デプロイスクリプトはCron設定を変更しません。Windows開発環境ではCronではなく、手動実行またはタスクスケジューラを使用してください。ローカル手動確認は次の通りです。
+さくらの共用サーバーではCron設定はコントロールパネル側で行ってください（スタンダードプラン以上・最大10件）。極端に短い実行間隔は避け、通常は5分間隔を推奨します。デプロイスクリプトはCron設定を変更しません。Windows開発環境ではCronではなく、手動実行またはタスクスケジューラを使用してください。ローカル手動確認は次の通りです。
 
 ```bash
 php cron/run.php --limit=20 --worker=local

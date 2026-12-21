@@ -2,7 +2,7 @@
     <div>
         <p class="eyebrow">TASK SCHEDULER</p>
         <h1>Tasks</h1>
-        <p class="muted">定期実行タスクの状態を確認・停止・再開できます。実際の実行はCronで行われます。</p>
+        <p class="muted">定期実行タスクの状態を確認・停止・再開できます。実際の実行はCronで行われます。 <a href="settings.php#settings-cron">Cron登録案内</a></p>
     </div>
 </header>
 

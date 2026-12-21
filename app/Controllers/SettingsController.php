@@ -72,6 +72,9 @@ final class SettingsController
             'currentSearchProvider' => (new SystemSettingRepository($this->app->db()))->get('search_provider', 'html'),
             'updateStatus' => UpdateService::fromApp($this->app)->status(isset($_GET['refresh_update'])),
             'updateRepo' => (string)$this->app->config('update.repo', 'towakey/netnavi'),
+            'cronScriptPath' => $this->app->root('cron/run.php'),
+            'cronLogPath' => $this->app->root('storage/logs/cron.log'),
+            'cronHomePath' => dirname($this->app->root()),
         ]);
     }
 

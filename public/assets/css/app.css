@@ -1053,6 +1053,27 @@ label {
     gap: 12px;
 }
 
+.cron-guide-card h3 {
+    margin: 1rem 0 0.45rem;
+    font-size: 0.95rem;
+}
+
+.cron-command {
+    overflow: auto;
+    margin: 0.4rem 0 0.8rem;
+    border: 1px solid rgba(64, 220, 255, 0.16);
+    border-radius: 10px;
+    padding: 0.75rem;
+    background: rgba(2, 10, 20, 0.62);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cron-steps {
+    margin-top: 0.3rem;
+    padding-left: 1.35rem;
+}
+
 .update-status dt {
     color: var(--muted);
     min-width: 130px;

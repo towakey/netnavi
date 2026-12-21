@@ -2,7 +2,7 @@
     <div>
         <p class="eyebrow">CONFIGURATION</p>
         <h1>Settings</h1>
-        <p class="muted">人格、モデル、ログイン情報を管理します。</p>
+        <p class="muted">人格、モデル、ログイン情報、運用設定を管理します。</p>
     </div>
 </header>
 
@@ -12,6 +12,7 @@
         <a href="#settings-openrouter">OpenRouter APIキー</a>
         <a href="#settings-search">Web検索</a>
         <a href="#settings-models">モデル</a>
+        <a href="#settings-cron">Cron</a>
         <a href="#settings-update">アップデート</a>
         <a href="#settings-password">パスワード</a>
     </nav>
@@ -198,6 +199,26 @@
             </div>
             <button class="primary-button" type="submit">モデル設定を保存</button>
         </form>
+
+        <div id="settings-cron" class="card cron-guide-card">
+            <h2>Cron登録案内</h2>
+            <p class="muted">Tasks画面の定期タスクは <code>cron/run.php</code> が実行します。ファイルロックで二重起動を防ぐため、短い間隔で登録しても同時実行は1つだけです。</p>
+
+            <h3>さくらの共用サーバーへ登録するコマンド</h3>
+            <pre class="cron-command"><code>cd <?= e($cronHomePath) ?>; /usr/local/bin/php <?= e($cronScriptPath) ?> &gt;&gt; <?= e($cronLogPath) ?> 2&gt;&amp;1</code></pre>
+            <ol class="cron-steps">
+                <li><a href="https://secure.sakura.ad.jp/rs/cp/script/cron/list">サーバーコントロールパネルのCRON設定</a>を開き、「スケジュールの追加」を押します。</li>
+                <li>実行コマンドに上のコマンドを1行で入力します。</li>
+                <li>実行日時は 月:<code>*</code> 日:<code>*</code> 時:<code>*</code> 分:<code>*/5</code> にします。分に <code>*/5</code> を入力できない場合は、選択できる最短間隔にします。コメントは <code>NETNAVI tasks</code> などで構いません。</li>
+                <li>保存後しばらく待ち、Tasks画面の実行履歴と <code>storage/logs/cron.log</code> を確認します。</li>
+            </ol>
+
+            <h3>SSHでの手動確認</h3>
+            <pre class="cron-command"><code>cd <?= e($cronHomePath) ?>; /usr/local/bin/php <?= e($cronScriptPath) ?> --limit=20 --worker=manual</code></pre>
+            <p class="muted">さくらのCRONはスタンダードプラン以上で最大10件まで設定できます。極端に短い実行間隔は避けてください。詳細は <a href="https://help.sakura.ad.jp/rs/2242/">さくらのCRON設定マニュアル</a> を確認してください。</p>
+            <p class="muted"><code>php: command not found</code> になる場合は、SSHで <code>command -v php</code> を実行し、表示されたPHPパスで <code>/usr/local/bin/php</code> を置き換えてください。コントロールパネルでリダイレクトを登録できない場合は、<code>&gt;&gt; ... 2&gt;&amp;1</code> を外して登録してください。</p>
+            <p class="muted">デプロイやワンクリック更新はCron設定を変更しません。登録内容はさくらのコントロールパネル側に残ります。</p>
+        </div>
 
         <div id="settings-update" class="card">
             <h2>アップデート</h2>
