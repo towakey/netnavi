@@ -97,6 +97,10 @@ final class SearchService
         $bigrams = $this->bigrams($query);
         $latinTokens = $this->extractLatinTokens($query);
         $phrase = preg_replace('/\s+/', '', mb_strtolower($query));
+        $mentionedUrls = [];
+        if (preg_match_all('#https?://[^\s<>"\'）)]+#u', $query, $urlMatches)) {
+            $mentionedUrls = array_map(fn (string $url) => rtrim($url, '/.,。)）'), $urlMatches[0]);
+        }
 
         $kept = [];
         $dropped = 0;
@@ -145,6 +149,12 @@ final class SearchService
                     }
                 }
                 $score += $regionHit ? 0.1 : -0.2;
+            }
+
+            // URL指定タスクでは、完全一致した検索結果を本文類似度だけで落とさない
+            $resultUrl = rtrim((string)($result['url'] ?? ''), '/.,。)）');
+            if ($resultUrl !== '' && in_array($resultUrl, $mentionedUrls, true)) {
+                $score = 1.0;
             }
 
             $result['relevance_score'] = round($score, 2);

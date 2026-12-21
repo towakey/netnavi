@@ -19,7 +19,7 @@ class PageFetcher
 {
     private const MAX_REDIRECTS = 3;
     private const MAX_BYTES = 524288; // 512KB
-    private const TEXT_LIMIT = 4000;
+    private const TEXT_LIMIT = 8000;
     private const TIMEOUT = 10;
 
     /** メタデータ等の明示的なブロック対象 */
@@ -28,10 +28,28 @@ class PageFetcher
     /**
      * URLを取得し、本文テキストを抽出する。
      *
-     * @return array{url:string, final_url:string, title:string, text:string, fetched_at:string}
+     * @return array{url:string, final_url:string, title:string, text:string, text_source:string, truncated:bool, fetched_at:string}
      * @throws \RuntimeException 取得失敗・拒否時
      */
     public function fetch(string $url): array
+    {
+        $result = $this->fetchBody($url);
+        $extracted = $this->extractText($result['body']);
+        $studioText = $this->fetchStudioSnapshotText($result['body'], $result['final_url']);
+        if (mb_strlen($studioText) > mb_strlen((string)$extracted['text'])) {
+            $extracted['text'] = mb_substr($studioText, 0, self::TEXT_LIMIT);
+            $extracted['text_source'] = 'studio_snapshot';
+            $extracted['truncated'] = mb_strlen($studioText) > self::TEXT_LIMIT;
+        }
+        $extracted['url'] = $url;
+        $extracted['final_url'] = $result['final_url'];
+        $extracted['fetched_at'] = date('Y-m-d H:i:s');
+
+        return $extracted;
+    }
+
+    /** @return array{body:string, final_url:string} */
+    private function fetchBody(string $url): array
     {
         $current = $url;
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
@@ -39,12 +57,7 @@ class PageFetcher
 
             $result = $this->fetchOnce($current, $host, $port, $pinnedIp);
             if ($result['redirect'] === null) {
-                $extracted = $this->extractText($result['body']);
-                $extracted['url'] = $url;
-                $extracted['final_url'] = $current;
-                $extracted['fetched_at'] = date('Y-m-d H:i:s');
-
-                return $extracted;
+                return ['body' => $result['body'], 'final_url' => $current];
             }
             $current = $this->resolveRedirect($current, $result['redirect']);
         }
@@ -180,6 +193,94 @@ class PageFetcher
         return $scheme . '://' . $host . $port . $dir . $location;
     }
 
+    /** Studio.Designでは初期HTMLが空でも、公開snapshot JSONに本文があるためそれを補助利用する */
+    private function fetchStudioSnapshotText(string $html, string $pageUrl): string
+    {
+        $snapshotUrl = $this->studioSnapshotUrl($html, $pageUrl);
+        if ($snapshotUrl === null) {
+            return '';
+        }
+
+        try {
+            $decoded = json_decode($this->fetchBody($snapshotUrl)['body'], true);
+        } catch (\Throwable) {
+            return '';
+        }
+        if (!is_array($decoded)) {
+            return '';
+        }
+
+        $texts = [];
+        $this->collectStudioText($decoded, $texts);
+
+        return implode("\n", array_values(array_unique($texts)));
+    }
+
+    private function studioSnapshotUrl(string $html, string $pageUrl): ?string
+    {
+        if (!str_contains($html, 'window.__pinia') || !preg_match('/snapshot_path:"([^"]+)"/', $html, $snapshotMatch)) {
+            return null;
+        }
+        $snapshotPath = $this->decodeStudioString($snapshotMatch[1]);
+        $snapshotParts = parse_url($snapshotPath);
+        if (!is_array($snapshotParts)
+            || strtolower((string)($snapshotParts['scheme'] ?? '')) !== 'https'
+            || strtolower((string)($snapshotParts['host'] ?? '')) !== 'storage.googleapis.com'
+            || !str_starts_with((string)($snapshotParts['path'] ?? ''), '/studio-publish/')
+        ) {
+            return null;
+        }
+
+        $pagePath = trim(rawurldecode((string)parse_url($pageUrl, PHP_URL_PATH)), '/');
+        if (!preg_match_all(
+            '/id:"([^"]+)",type:"page",uuid:"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i',
+            $html,
+            $matches,
+            PREG_SET_ORDER
+        )) {
+            return null;
+        }
+        foreach ($matches as $match) {
+            if ($this->decodeStudioString($match[1]) === $pagePath) {
+                return rtrim($snapshotPath, '/') . '/page-views/' . strtolower($match[2]) . '.json';
+            }
+        }
+
+        return null;
+    }
+
+    private function decodeStudioString(string $value): string
+    {
+        return (string)preg_replace_callback(
+            '/\\\\u([0-9a-fA-F]{4})/',
+            fn (array $m) => html_entity_decode('&#x' . $m[1] . ';', ENT_QUOTES, 'UTF-8'),
+            $value
+        );
+    }
+
+    private function collectStudioText(mixed $node, array &$texts): void
+    {
+        if (!is_array($node)) {
+            return;
+        }
+        // shortcut: display:noneのsubtreeは省く。モバイル専用要素も落ちるが、重複よりdesktop表示を優先する。必要ならviewport指定対応へ。
+        $style = $node['style'] ?? null;
+        if (is_array($style) && strtolower((string)($style['display'] ?? '')) === 'none') {
+            return;
+        }
+        $content = $node['content'] ?? null;
+        if (is_array($content) && ($content['type'] ?? null) === 'text' && is_string($content['data'] ?? null)) {
+            $text = trim(html_entity_decode(strip_tags($content['data']), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $text = trim((string)preg_replace('/\s+/u', ' ', $text));
+            if ($text !== '') {
+                $texts[] = $text;
+            }
+        }
+        foreach ($node as $child) {
+            $this->collectStudioText($child, $texts);
+        }
+    }
+
     /** HTMLから不要要素を除去し、本文テキストを抽出する */
     public function extractText(string $html): array
     {
@@ -194,8 +295,17 @@ class PageFetcher
             break;
         }
 
-        // 本文と無関係な要素を除去
         $xpath = new \DOMXPath($doc);
+        $description = '';
+        foreach (['//meta[translate(@name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")="description"]/@content', '//meta[@property="og:description"]/@content'] as $query) {
+            $nodes = $xpath->query($query);
+            if ($nodes !== false && $nodes->length > 0) {
+                $description = trim((string)$nodes->item(0)->textContent);
+                break;
+            }
+        }
+
+        // 本文と無関係な要素を除去
         foreach (['script', 'style', 'noscript', 'nav', 'header', 'footer', 'form', 'aside', 'iframe', 'svg', 'button'] as $tag) {
             $nodes = $xpath->query('//' . $tag);
             if ($nodes === false) {
@@ -216,10 +326,17 @@ class PageFetcher
         $text = preg_replace('/[ \t]+/', ' ', $text);
         $text = preg_replace('/\n\s*\n+/', "\n", (string)$text);
         $text = trim((string)$text);
+        $textSource = 'html';
+        if (mb_strlen($text) < 120 && $description !== '') {
+            $text = trim(($text === '' ? '' : $text . "\n") . $description);
+            $textSource = 'meta_description';
+        }
 
         return [
             'title' => mb_substr($title, 0, 200),
             'text' => mb_substr($text, 0, self::TEXT_LIMIT),
+            'text_source' => $textSource,
+            'truncated' => mb_strlen($text) > self::TEXT_LIMIT,
         ];
     }
 }

@@ -1282,6 +1282,13 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     $assessed = $service->assessRelevance('岡山県矢掛町の明日の天気', $mockProvider->results);
     check($assessed['kept'] === [], '関連性の低い結果しかない場合は全て除外されること');
 
+    // URL指定タスクでは完全一致した結果を保持する
+    $mockProvider->results = [
+        ['title' => 'Our Approach', 'url' => 'https://third-intelligence.com/ja/our-approach', 'snippet' => ''],
+    ];
+    $assessed = $service->assessRelevance('https://third-intelligence.com/ja/our-approach を要約して', $mockProvider->results);
+    check(count($assessed['kept']) === 1 && $assessed['kept'][0]['relevance_score'] === 1.0, '指定URLと一致する検索結果が保持されること');
+
     // 検索実行 + フォールバック: 既定失敗時に他プロバイダーへ（braveは利用不可なのでエラー記録）
     $mockProvider->fail = true;
     $thrown = false;
@@ -1396,6 +1403,37 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     check(!str_contains($extracted['text'], 'alert'), 'scriptが除去されること');
     check(!str_contains($extracted['text'], 'ナビ'), 'nav要素が除去されること');
     check(!str_contains($extracted['text'], 'フッタ'), 'footer要素が除去されること');
+
+    // JavaScript描画でbodyが空でもmeta descriptionを fallback として使う
+    $extracted = $fetcher->extractText('<html><head><title>空ページ</title><meta name="description" content="概要本文"></head><body><div id="__nuxt"></div><script>window.app={};</script></body></html>');
+    check($extracted['text'] === '概要本文', '本文が空ならmeta descriptionを使うこと');
+    check($extracted['text_source'] === 'meta_description', 'meta description由来が分かること');
+    $longExtracted = $fetcher->extractText('<html><body>' . str_repeat('あ', 8100) . '</body></html>');
+    check($longExtracted['truncated'] === true && mb_strlen($longExtracted['text']) === 8000, '長文抽出でtruncatedが返ること');
+
+    // Studio.Design: snapshot_pathと現在ページuuidからpage-view JSONのURLを組み立てる
+    $studioHtml = <<<'HTML'
+<html><body><script>window.__pinia={project:{snapshot_path:"https:\u002F\u002Fstorage.googleapis.com\u002Fstudio-publish\u002Fproject\u002Fsnapshot\u002F"},pages:[{id:"ja\u002Four-approach",type:"page",uuid:"1553b3d0-b4d8-48e3-9bc4-ae302882a394"}]};</script></body></html>
+HTML;
+    $snapshotMethod = new ReflectionMethod(PageFetcher::class, 'studioSnapshotUrl');
+    $snapshotMethod->setAccessible(true);
+    $snapshotUrl = $snapshotMethod->invoke($fetcher, $studioHtml, 'https://example.com/ja/our-approach');
+    check($snapshotUrl === 'https://storage.googleapis.com/studio-publish/project/snapshot/page-views/1553b3d0-b4d8-48e3-9bc4-ae302882a394.json', 'Studio snapshot JSONのURLを組み立てられること');
+    $evilStudioHtml = str_replace('storage.googleapis.com', 'evil.example.com', $studioHtml);
+    check($snapshotMethod->invoke($fetcher, $evilStudioHtml, 'https://example.com/ja/our-approach') === null, 'Studio snapshotの外部URL制限が効くこと');
+
+    $collectMethod = new ReflectionMethod(PageFetcher::class, 'collectStudioText');
+    $collectMethod->setAccessible(true);
+    $studioTexts = [];
+    $collectMethod->invokeArgs($fetcher, [[
+        'children' => [
+            ['content' => ['type' => 'text', 'data' => '  タイトル  '], 'children' => []],
+            ['children' => [['content' => ['type' => 'text', 'data' => '<p>本文&amp;概要</p>'], 'children' => []]]],
+            ['content' => ['type' => 'img', 'data' => '画像URL'], 'children' => []],
+            ['style' => ['display' => 'none'], 'content' => ['type' => 'text', 'data' => '非表示テキスト'], 'children' => []],
+        ],
+    ], &$studioTexts]);
+    check($studioTexts === ['タイトル', '本文&概要'], 'Studio JSONからテキストだけを抽出できること');
 
     // Braveプロバイダー: キーなしでは利用不可
     $brave = new \App\Search\BraveSearchProvider('');
@@ -1920,6 +1958,16 @@ check($r['status'] === 'failed' && str_contains((string)$r['content'], '完了�
     try { $readUrl->execute([], 1); } catch (InvalidArgumentException $e) { $threw = true; }
     check($threw, 'read_url: url必須');
     check($readUrl->permissionLevel() === 'approval', 'read_url: 承認権限');
+
+    $emptyReadUrl = new App\Tools\ReadUrlTool(new class extends PageFetcher {
+        public function fetch(string $url): array
+        {
+            return ['url' => $url, 'final_url' => $url, 'title' => '空', 'text' => '', 'text_source' => 'html', 'fetched_at' => '2026-12-21 00:00:00'];
+        }
+    });
+    $emptyOut = $emptyReadUrl->execute(['url' => 'https://example.com/empty'], 1);
+    check($emptyOut['empty_content'] === true && str_contains($emptyOut['warning'], 'JavaScript描画'), 'read_url: 本文空の警告が返ること');
+    check($emptyOut['extraction_method'] === 'html', 'read_url: 抽出方法が返ること');
 
     // 後始末
     if (is_dir($wsRoot)) {
