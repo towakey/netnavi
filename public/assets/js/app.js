@@ -17,6 +17,7 @@
 
     setupSidebar();
     setupFlash();
+    setupSettingsNav();
     setupModelSettings();
     setupChat();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
@@ -63,6 +64,34 @@
                 window.setTimeout(() => flash.remove(), 200);
             }, 4000);
         });
+    }
+
+    function setupSettingsNav() {
+        const links = Array.from(document.querySelectorAll('.settings-nav a[href^="#"]'));
+        if (links.length === 0) {
+            return;
+        }
+
+        const activate = (hash) => {
+            const current = links.some((link) => link.getAttribute('href') === hash)
+                ? hash
+                : links[0].getAttribute('href');
+            links.forEach((link) => {
+                const active = link.getAttribute('href') === current;
+                link.classList.toggle('active', active);
+                if (active) {
+                    link.setAttribute('aria-current', 'location');
+                } else {
+                    link.removeAttribute('aria-current');
+                }
+            });
+        };
+
+        links.forEach((link) => {
+            link.addEventListener('click', () => activate(link.getAttribute('href')));
+        });
+        window.addEventListener('hashchange', () => activate(window.location.hash));
+        activate(window.location.hash);
     }
 
     function setupModelSettings() {

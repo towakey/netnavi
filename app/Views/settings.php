@@ -6,44 +6,53 @@
     </div>
 </header>
 
-<section class="settings-grid">
-    <form class="card settings-card" method="post" action="settings.php">
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="personality">
-        <h2>人格設定</h2>
-        <?php if ($personality === null): ?>
-            <p class="warning-text">有効な人格設定がありません。</p>
-        <?php else: ?>
-            <label>名前
-                <input type="text" name="name" value="<?= e($personality['name']) ?>" required maxlength="80">
-            </label>
-            <label>基本人格
-                <textarea name="base_personality" rows="3" required><?= e($personality['base_personality']) ?></textarea>
-            </label>
-            <label>口調
-                <textarea name="tone" rows="2" required><?= e($personality['tone']) ?></textarea>
-            </label>
-            <label>応答スタイル
-                <textarea name="response_style" rows="3" required><?= e($personality['response_style']) ?></textarea>
-            </label>
-            <label>行動方針
-                <textarea name="behavior_policy" rows="3" required><?= e($personality['behavior_policy']) ?></textarea>
-            </label>
-            <label>ユーザーとの関係性
-                <textarea name="relationship" rows="2" required><?= e($personality['relationship']) ?></textarea>
-            </label>
-            <label>行動上の制約
-                <textarea name="behavior_constraints" rows="3" required><?= e($personality['behavior_constraints']) ?></textarea>
-            </label>
-            <label>追加指示
-                <textarea name="custom_instructions" rows="3"><?= e($personality['custom_instructions']) ?></textarea>
-            </label>
-            <button class="primary-button" type="submit">人格設定を保存</button>
-        <?php endif; ?>
-    </form>
+<section class="settings-layout">
+    <nav class="settings-nav" aria-label="設定メニュー">
+        <a href="#settings-personality">人格設定</a>
+        <a href="#settings-openrouter">OpenRouter APIキー</a>
+        <a href="#settings-search">Web検索</a>
+        <a href="#settings-models">モデル</a>
+        <a href="#settings-update">アップデート</a>
+        <a href="#settings-password">パスワード</a>
+    </nav>
 
-    <div class="settings-stack">
-        <form class="card" method="post" action="settings.php" autocomplete="off">
+    <div class="settings-content">
+        <form id="settings-personality" class="card settings-card" method="post" action="settings.php">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="personality">
+            <h2>人格設定</h2>
+            <?php if ($personality === null): ?>
+                <p class="warning-text">有効な人格設定がありません。</p>
+            <?php else: ?>
+                <label>名前
+                    <input type="text" name="name" value="<?= e($personality['name']) ?>" required maxlength="80">
+                </label>
+                <label>基本人格
+                    <textarea name="base_personality" rows="3" required><?= e($personality['base_personality']) ?></textarea>
+                </label>
+                <label>口調
+                    <textarea name="tone" rows="2" required><?= e($personality['tone']) ?></textarea>
+                </label>
+                <label>応答スタイル
+                    <textarea name="response_style" rows="3" required><?= e($personality['response_style']) ?></textarea>
+                </label>
+                <label>行動方針
+                    <textarea name="behavior_policy" rows="3" required><?= e($personality['behavior_policy']) ?></textarea>
+                </label>
+                <label>ユーザーとの関係性
+                    <textarea name="relationship" rows="2" required><?= e($personality['relationship']) ?></textarea>
+                </label>
+                <label>行動上の制約
+                    <textarea name="behavior_constraints" rows="3" required><?= e($personality['behavior_constraints']) ?></textarea>
+                </label>
+                <label>追加指示
+                    <textarea name="custom_instructions" rows="3"><?= e($personality['custom_instructions']) ?></textarea>
+                </label>
+                <button class="primary-button" type="submit">人格設定を保存</button>
+            <?php endif; ?>
+        </form>
+
+        <form id="settings-openrouter" class="card" method="post" action="settings.php" autocomplete="off">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="openrouter">
             <h2>OpenRouter APIキー</h2>
@@ -67,7 +76,7 @@
             <button class="primary-button" type="submit">APIキーを保存</button>
         </form>
 
-        <form class="card" method="post" action="settings.php" autocomplete="off">
+        <form id="settings-search" class="card" method="post" action="settings.php" autocomplete="off">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="search">
             <h2>Web検索設定</h2>
@@ -95,7 +104,7 @@
             </div>
         </form>
 
-        <form class="card" method="post" action="settings.php">
+        <form id="settings-models" class="card" method="post" action="settings.php">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="models">
             <h2>モデル設定</h2>
@@ -190,7 +199,7 @@
             <button class="primary-button" type="submit">モデル設定を保存</button>
         </form>
 
-        <div class="card">
+        <div id="settings-update" class="card">
             <h2>アップデート</h2>
             <p class="muted">GitHubリポジトリ（<?= e($updateRepo ?? 'towakey/netnavi') ?>）の最新コミットを確認し、ワンクリックで本番コードを更新します。</p>
             <?php if ($updateStatus['error'] !== null): ?>
@@ -220,7 +229,7 @@
             <?php endif; ?>
         </div>
 
-        <form class="card" method="post" action="settings.php">
+        <form id="settings-password" class="card" method="post" action="settings.php">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="password">
             <h2>パスワード変更</h2>
