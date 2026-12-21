@@ -106,8 +106,16 @@ label {
     backdrop-filter: blur(18px);
 }
 
+.side-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+}
+
 .brand {
     display: flex;
+    min-width: 0;
     align-items: center;
     gap: 0.85rem;
     text-decoration: none;
@@ -160,6 +168,9 @@ label {
 
 .main-nav a,
 .logout-link {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
     border: 1px solid transparent;
     border-radius: 10px;
     padding: 0.72rem 0.85rem;
@@ -172,6 +183,124 @@ label {
     border-color: var(--line);
     background: rgba(64, 220, 255, 0.1);
     color: white;
+}
+
+.nav-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+    width: 1.2rem;
+    height: 1.2rem;
+    align-items: center;
+    justify-content: center;
+}
+
+.nav-icon svg {
+    width: 1.15rem;
+    height: 1.15rem;
+}
+
+.nav-collapse-toggle {
+    display: inline-grid;
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 0;
+    background: rgba(64, 220, 255, 0.06);
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.nav-collapse-toggle:hover {
+    border-color: var(--line-strong);
+    color: white;
+}
+
+.nav-collapse-toggle svg {
+    transition: transform 0.18s ease;
+}
+
+.notification-summary {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+@media (min-width: 1051px) {
+    body.nav-collapsed .app-shell {
+        grid-template-columns: 88px minmax(0, 1fr);
+    }
+
+    body.nav-collapsed .side-panel {
+        align-items: center;
+        padding-inline: 0.7rem;
+    }
+
+    body.nav-collapsed .side-header {
+        flex-direction: column;
+    }
+
+    body.nav-collapsed .brand-text,
+    body.nav-collapsed .operator-card div {
+        display: none;
+    }
+
+    body.nav-collapsed .nav-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    body.nav-collapsed .main-nav {
+        width: 100%;
+    }
+
+    body.nav-collapsed .main-nav a,
+    body.nav-collapsed .logout-link {
+        justify-content: center;
+        padding-inline: 0.65rem;
+    }
+
+    body.nav-collapsed .nav-collapse-toggle svg {
+        transform: rotate(180deg);
+    }
+
+    body.nav-collapsed .nav-notifications summary {
+        justify-content: center;
+        padding-inline: 0.65rem;
+    }
+
+    body.nav-collapsed .notification-summary {
+        gap: 0;
+    }
+
+    body.nav-collapsed .notification-count {
+        position: absolute;
+        top: 0.2rem;
+        right: 0.2rem;
+        min-width: 1.15rem;
+        height: 1.15rem;
+        font-size: 0.66rem;
+    }
+
+    body.nav-collapsed .notification-list {
+        left: calc(100% + 0.5rem);
+        top: 0;
+        width: 280px;
+    }
+
+    body.nav-collapsed .operator-card {
+        justify-content: center;
+        padding-inline: 0.65rem;
+    }
 }
 
 .operator-card {
@@ -1350,9 +1479,14 @@ input[type="checkbox"] {
         padding: 0.8rem;
     }
 
+    .side-header {
+        display: contents;
+    }
+
     .brand small,
     .operator-card,
-    .logout-link {
+    .logout-link,
+    .nav-collapse-toggle {
         display: none;
     }
 

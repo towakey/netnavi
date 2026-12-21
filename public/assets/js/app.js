@@ -15,9 +15,45 @@
         navigator.serviceWorker.register('sw.js').catch(() => {});
     }
 
+    setupSidebar();
     setupModelSettings();
     setupChat();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
+
+    function setupSidebar() {
+        const toggle = document.querySelector('.nav-collapse-toggle');
+        if (!toggle) {
+            return;
+        }
+
+        const storageKey = 'netnavi.navCollapsed';
+        let collapsed = false;
+        try {
+            collapsed = window.localStorage.getItem(storageKey) === '1';
+        } catch (_) {
+            // localStorageが使えない環境では状態を保持しない
+        }
+
+        const apply = () => {
+            document.body.classList.toggle('nav-collapsed', collapsed);
+            const label = collapsed ? 'メニューを展開' : 'メニューを畳む';
+            toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            toggle.setAttribute('aria-label', label);
+            toggle.setAttribute('title', label);
+        };
+
+        toggle.addEventListener('click', () => {
+            collapsed = !collapsed;
+            try {
+                window.localStorage.setItem(storageKey, collapsed ? '1' : '0');
+            } catch (_) {
+                // localStorageが使えない環境では状態を保持しない
+            }
+            apply();
+        });
+
+        apply();
+    }
 
     function setupModelSettings() {
         const template = document.getElementById('model-options-template');
