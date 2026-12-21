@@ -3,10 +3,15 @@ $title = $title ?? 'NETNAVI';
 $user = $user ?? null;
 $flash = get_flash();
 $currentPage = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
-$assetVersion = max(
+$assetVersion = (string)max(
     (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css'),
     (int)@filemtime(dirname(__DIR__, 2) . '/public/assets/js/app.js')
 );
+// ワンクリック更新ではapp側のassetsが古いままなので、デプロイ済みコミットもキャッシュキーに含める
+$deployedCommit = trim((string)@file_get_contents(dirname(__DIR__, 2) . '/storage/deployed-commit.txt'));
+if (preg_match('/\A[0-9a-f]{7,40}\z/', $deployedCommit) === 1) {
+    $assetVersion .= '-' . substr($deployedCommit, 0, 12);
+}
 $unreadNotifications = [];
 $unreadNotificationCount = 0;
 if ($user !== null) {
