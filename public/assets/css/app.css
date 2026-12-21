@@ -230,6 +230,13 @@ label {
 }
 
 @media (min-width: 1051px) {
+    .side-panel {
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        overflow-y: auto;
+    }
+
     body.nav-collapsed .app-shell {
         grid-template-columns: 88px minmax(0, 1fr);
     }
