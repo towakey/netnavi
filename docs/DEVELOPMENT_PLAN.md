@@ -179,6 +179,7 @@ Phase 1で必要な表に加え、後続フェーズで必要な表を初期マ�
 4. Toolはdatetime_now、memory_search/save、schedule_search/create、web_search。schedule_createとweb_searchは承認必須。
 5. スキル連携はTool Callingによる動的選択ではなく、関連スキルをプロンプトへ同梱する簡易連携。外部送信のWebhookツールや削除系ツールは未実装。
 6. Tool Managerの画面はAgent画面から独立したTools画面（`public/tools.php`）とし、Agent画面は依頼実行・承認・履歴のみを担当する。
+7. LLMが明確な動作不良を判断した場合はsafeツール `improvement_feedback` で事象と推定原因を `improvement_feedback` テーブルへ記録し、Feedback画面で確認する。自動評価器や解決状態管理は未実装。
 
 ### Phase 6: Marketplace / MCP（実装済み）
 

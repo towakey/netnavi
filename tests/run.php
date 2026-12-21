@@ -18,6 +18,7 @@ use App\Contracts\ChatModelInterface;
 use App\Core\Migrator;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
+use App\Repositories\ImprovementFeedbackRepository;
 use App\Repositories\MemoryRepository;
 use App\Repositories\MessageRepository;
 use App\Repositories\ModelSettingsRepository;
@@ -51,6 +52,7 @@ use App\Services\MarketplaceService;
 use App\Services\McpService;
 use App\Services\SkillService;
 use App\Tools\DatetimeTool;
+use App\Tools\ImprovementFeedbackTool;
 use App\Tools\MemorySaveTool;
 use App\Tools\MemorySearchTool;
 use App\Tools\ScheduleCreateTool;
@@ -94,10 +96,12 @@ function makeChatStack(PDO $pdo, ChatModelInterface $llm, ?MemoryService $memory
         new DatetimeTool(),
         new MemorySearchTool($memoryRepository),
         new MemorySaveTool($memoryRepository),
+        new ImprovementFeedbackTool(new ImprovementFeedbackRepository($pdo)),
         new ScheduleSearchTool($scheduleRepository),
         new ScheduleCreateTool($scheduleRepository, new ScheduleService($scheduleRepository)),
         new WebSearchTool(),
     ]);
+    $tools->sync();
     $agent = new AgentService(
         new AgentRunRepository($pdo),
         $tools,
@@ -135,7 +139,7 @@ $pdo->exec('PRAGMA foreign_keys = ON');
 $ran = (new Migrator($pdo, $root . '/database/migrations'))->migrate();
 check(in_array('001_initial_schema.sql', $ran, true), '初期マイグレーションが実行されること');
 
-foreach (['users', 'conversations', 'messages', 'agent_personality', 'memories', 'model_settings', 'api_usage', 'skills', 'tool_definitions', 'mcp_servers', 'notifications'] as $table) {
+foreach (['users', 'conversations', 'messages', 'agent_personality', 'memories', 'improvement_feedback', 'model_settings', 'api_usage', 'skills', 'tool_definitions', 'mcp_servers', 'notifications'] as $table) {
     $stmt = $pdo->prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = :name");
     $stmt->execute(['name' => $table]);
     check($stmt->fetchColumn() !== false, "テーブル {$table} が存在すること");
@@ -151,6 +155,25 @@ check($userId > 0, 'ユーザーを作成できること');
 $personality = (new PersonalityRepository($pdo))->active();
 check($personality !== null && $personality['name'] === 'NETNAVI', '初期人格が存在すること');
 check((new ModelSettingsRepository($pdo))->forPurpose('chat') !== null, 'chatモデルが存在すること');
+
+$feedbackRepository = new ImprovementFeedbackRepository($pdo);
+$feedbackTool = new ImprovementFeedbackTool($feedbackRepository);
+$feedbackResult = $feedbackTool->execute([
+    'operation' => 'chat',
+    'observed_issue' => '検索結果を読めず Bearer abcdef を含むエラーになった',
+    'suspected_cause' => 'sk-or-secret を含む応答の扱いが原因と推定される',
+], $userId);
+check(($feedbackResult['recorded'] ?? false) === true, '改善フィードバックを記録できること');
+$feedbackItems = $feedbackRepository->latestForUser($userId);
+check(count($feedbackItems) === 1 && $feedbackItems[0]['operation'] === 'chat', '改善フィードバックをユーザー単位で取得できること');
+check(!str_contains($feedbackItems[0]['observed_issue'], 'abcdef') && !str_contains($feedbackItems[0]['suspected_cause'], 'sk-or-secret'), '改善フィードバックのトークンがマスクされること');
+$emptyFeedbackRejected = false;
+try {
+    $feedbackTool->execute(['observed_issue' => '事象', 'suspected_cause' => ''], $userId);
+} catch (InvalidArgumentException) {
+    $emptyFeedbackRejected = true;
+}
+check($emptyFeedbackRejected, '空の推定原因を持つ改善フィードバックを拒否すること');
 
 $fakeLlm = new class implements ChatModelInterface {
     public function complete(array $messages, string $model, array $options = []): array
@@ -418,13 +441,14 @@ $toolService = new ToolService($toolRepository, [
     new DatetimeTool(),
     new MemorySearchTool($memoryRepository),
     new MemorySaveTool($memoryRepository),
+    new ImprovementFeedbackTool(new ImprovementFeedbackRepository($pdo)),
     new ScheduleSearchTool($scheduleRepository),
     new ScheduleCreateTool($scheduleRepository, $scheduleService),
     new WebSearchTool(),
 ]);
 $toolService->sync();
 $toolService->sync();
-check(count($toolRepository->all()) === 6, 'ツール定義が冪等に同期されること');
+check(count($toolRepository->all()) === 7, 'ツール定義が冪等に同期されること');
 check(isset($toolService->enabledTools()['datetime_now']), 'ツールがデフォルトで有効なこと');
 $openAiTools = $toolService->openAiTools();
 check($openAiTools[0]['type'] === 'function' && isset($openAiTools[0]['function']['parameters']), 'OpenAI互換のツール定義を生成できること');
@@ -949,6 +973,16 @@ $scriptedLlm->responses = [
 $r = $chatSvc->sendReply($userId, null, '今の時刻を確認してメモして', $chatAgent);
 check($r['status'] === 'completed', '複数ツール連続実行が完了すること');
 check(count($chatRuns->stepsForRun((int)$r['run_id'])) === 2, '複数ステップが記録されること');
+
+// 2b. LLM判断の改善フィードバック記録
+$feedbackBefore = (int)$pdo->query('SELECT COUNT(*) FROM improvement_feedback')->fetchColumn();
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('improvement_feedback', ['operation' => 'chat', 'observed_issue' => '検索結果を確認せず古い日付を案内した', 'suspected_cause' => '日付確認の手順が不足していた'])],
+    ['content' => '記録しました。', 'tool_calls' => []],
+];
+$r = $chatSvc->sendReply($userId, null, 'さっきの回答は間違っていた', $chatAgent);
+check($r['status'] === 'completed', '改善フィードバック記録後にチャットが完了すること');
+check((int)$pdo->query('SELECT COUNT(*) FROM improvement_feedback')->fetchColumn() === $feedbackBefore + 1, 'LLMのツール呼び出しで改善フィードバックが保存されること');
 
 // 3. 承認必須ツール: schedule_create
 $scriptedLlm->responses = [

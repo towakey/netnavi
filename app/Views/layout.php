@@ -28,6 +28,7 @@ $navIcon = static function (string $name): string {
         'schedule' => '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
         'agent' => '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
         'tools' => '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+        'feedback' => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
         'tasks' => '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
         'skills' => '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
         'mcp' => '<path d="M9 7V2"/><path d="M15 7V2"/><path d="M6 7h12v5a6 6 0 0 1-12 0Z"/><path d="M12 18v4"/>',
@@ -87,6 +88,7 @@ $navIcon = static function (string $name): string {
                 <a class="<?= $currentPage === 'schedule.php' ? 'active' : '' ?>" href="schedule.php" title="Schedule"><span class="nav-icon"><?= $navIcon('schedule') ?></span><span class="nav-label">Schedule</span></a>
                 <a class="<?= $currentPage === 'agent.php' ? 'active' : '' ?>" href="agent.php" title="Agent"><span class="nav-icon"><?= $navIcon('agent') ?></span><span class="nav-label">Agent</span></a>
                 <a class="<?= $currentPage === 'tools.php' ? 'active' : '' ?>" href="tools.php" title="Tools"><span class="nav-icon"><?= $navIcon('tools') ?></span><span class="nav-label">Tools</span></a>
+                <a class="<?= $currentPage === 'feedback.php' ? 'active' : '' ?>" href="feedback.php" title="Feedback"><span class="nav-icon"><?= $navIcon('feedback') ?></span><span class="nav-label">Feedback</span></a>
                 <a class="<?= $currentPage === 'tasks.php' ? 'active' : '' ?>" href="tasks.php" title="Tasks"><span class="nav-icon"><?= $navIcon('tasks') ?></span><span class="nav-label">Tasks</span></a>
                 <a class="<?= $currentPage === 'skills.php' ? 'active' : '' ?>" href="skills.php" title="Skill Center"><span class="nav-icon"><?= $navIcon('skills') ?></span><span class="nav-label">Skill Center</span></a>
                 <a class="<?= $currentPage === 'mcp.php' ? 'active' : '' ?>" href="mcp.php" title="MCP"><span class="nav-icon"><?= $navIcon('mcp') ?></span><span class="nav-label">MCP</span></a>

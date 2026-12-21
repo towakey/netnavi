@@ -1411,6 +1411,41 @@ input[type="checkbox"] {
     text-align: center;
 }
 
+.memory-card.feedback-card summary {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.feedback-summary-wrap {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.feedback-summary-wrap .memory-title {
+    min-width: 0;
+}
+
+.feedback-time {
+    color: var(--muted);
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.feedback-detail h2 {
+    margin: 0.2rem 0 0.4rem;
+    font-size: 0.95rem;
+}
+
+.feedback-detail p {
+    margin-top: 0;
+    overflow-wrap: anywhere;
+}
+
+.feedback-detail p:last-child {
+    margin-bottom: 0.8rem;
+}
+
 .skill-actions-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
@@ -1653,6 +1688,14 @@ input[type="checkbox"] {
 
     .memory-card summary {
         grid-template-columns: 1fr;
+    }
+
+    .memory-card.feedback-card summary {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .memory-card.feedback-card .feedback-summary-wrap {
+        grid-column: 1 / -1;
     }
 }
 

@@ -7,6 +7,7 @@ namespace App\Core;
 use App\Repositories\AgentRunRepository;
 use App\Repositories\ApiUsageRepository;
 use App\Repositories\ConversationRepository;
+use App\Repositories\ImprovementFeedbackRepository;
 use App\Repositories\LoginAttemptRepository;
 use App\Repositories\McpServerRepository;
 use App\Repositories\MemoryRepository;
@@ -48,6 +49,7 @@ use App\Tools\FileDeleteTool;
 use App\Tools\FileListTool;
 use App\Tools\FileReadTool;
 use App\Tools\FileWriteTool;
+use App\Tools\ImprovementFeedbackTool;
 use App\Tools\ReadUrlTool;
 use App\Tools\WikipediaTool;
 use App\Tools\WeatherTool;
@@ -160,6 +162,7 @@ final class ServiceFactory
             new DatetimeTool(),
             new MemorySearchTool($memories),
             new MemorySaveTool($memories),
+            new ImprovementFeedbackTool(new ImprovementFeedbackRepository($app->db())),
             new ScheduleSearchTool($schedules),
             new ScheduleCreateTool($schedules, new ScheduleService($schedules)),
             new WebSearchTool(self::searchService($app)),
