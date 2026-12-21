@@ -478,6 +478,15 @@ label {
     background: rgba(255, 92, 122, 0.12);
 }
 
+.flash[data-autohide] {
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.flash[data-autohide].flash-hidden {
+    opacity: 0;
+    transform: translateY(-0.3rem);
+}
+
 .stat-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

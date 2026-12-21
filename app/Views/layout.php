@@ -130,7 +130,7 @@ $navIcon = static function (string $name): string {
     <main class="main-panel">
         <div class="scanline" aria-hidden="true"></div>
         <?php if ($flash !== null): ?>
-            <div class="flash <?= e($flash['type'] ?? 'success') ?>"><?= e($flash['message'] ?? '') ?></div>
+            <div class="flash <?= e($flash['type'] ?? 'success') ?>" data-autohide><?= e($flash['message'] ?? '') ?></div>
         <?php endif; ?>
         <?= $content ?>
     </main>

@@ -16,6 +16,7 @@
     }
 
     setupSidebar();
+    setupFlash();
     setupModelSettings();
     setupChat();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
@@ -53,6 +54,15 @@
         });
 
         apply();
+    }
+
+    function setupFlash() {
+        document.querySelectorAll('.flash[data-autohide]').forEach((flash) => {
+            window.setTimeout(() => {
+                flash.classList.add('flash-hidden');
+                window.setTimeout(() => flash.remove(), 200);
+            }, 4000);
+        });
     }
 
     function setupModelSettings() {
