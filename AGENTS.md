@@ -46,7 +46,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 ## 権限・検索・LLM耐性
 
 - ツール権限は3モード（毎回確認/セッション中のみ許可/常時許可）で`tool_permissions`に永続化。セッション許可の実体はPHPセッション内の`tool_session_grants`で会話/実行スコープ単位。判定は`PermissionManager::decide`に集約し、AgentServiceは必ずこれを経由する
-- `ToolInterface::dangerous()`がtrueのツール（MCPはアノテーション`destructiveHint`または名前ベースのポリシーで判定）は常時許可でも毎回確認を強制。権限変更は認証+CSRF済みのAgentControllerのみが行い、AIからは変更できない
+- `ToolInterface::dangerous()`がtrueのツール（MCPはアノテーション`destructiveHint`または名前ベースのポリシーで判定）は常時許可でも毎回確認を強制。権限変更は認証+CSRF済みのToolsControllerのみが行い、AIからは変更できない
 - MCPツールの定義変更（スキーマ/アノテーション）はハッシュ不一致で権限が自動失効し、サーバー削除時は全権限を除去する
 - 他の内蔵ツール: calculator（再帰下降パーサ、eval不使用）、wikipedia_search（MediaWiki API、キー不要）、read_url（PageFetcher経由でSSRF防御済み）、file_read/file_write/file_list/file_delete（storage/workspace/<userId>/ 内に限定、パストラバーサル拒否、削除はdangerous）。外部送信系はapproval、ローカル読み取り系はsafe
 - 天気予報は専用ツール `weather_forecast`（Nominatimで地名解決→Open-Meteoで予報、共にキー不要）。Web検索ではカバーできない。地名解決は storage/cache/geocode-cache.json にキャッシュ
@@ -57,6 +57,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 ## Agent / Tool
 
 - 通常チャットとAgentは共通のTool実行基盤（AgentService/ToolService）を使う。チャットは `trigger_type='chat'` + `conversation_id` 紐付けのagent_runとして実行される
+- ツールの有効化・権限管理は独立したTools画面（`public/tools.php`、`ToolsController`）で行い、Agent画面は依頼実行・承認・履歴に限定する
 - チャットのストリーミングはndjsonイベント（tool_start/tool_end/approval_wait/delta/done/error）。ツールループは非ストリームで実行し、最終回答は分割deltaで送出する
 - チャットの承認は chat.php のカードUIから `api/chat_resume.php` へ。承認待ち中は新規送信を拒否し、リロード時はサーバー側レンダリングでカードを復元する
 - 承認は条件付きUPDATEで原子的に取得してから実行する（二重承認・二重実行防止）。`approval_expires_at` を過ぎた承認待ちは失効

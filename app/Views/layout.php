@@ -54,6 +54,7 @@ if ($user !== null) {
                 <a class="<?= $currentPage === 'memory.php' ? 'active' : '' ?>" href="memory.php">Memory</a>
                 <a class="<?= $currentPage === 'schedule.php' ? 'active' : '' ?>" href="schedule.php">Schedule</a>
                 <a class="<?= $currentPage === 'agent.php' ? 'active' : '' ?>" href="agent.php">Agent</a>
+                <a class="<?= $currentPage === 'tools.php' ? 'active' : '' ?>" href="tools.php">Tools</a>
                 <a class="<?= $currentPage === 'tasks.php' ? 'active' : '' ?>" href="tasks.php">Tasks</a>
                 <a class="<?= $currentPage === 'skills.php' ? 'active' : '' ?>" href="skills.php">Skill Center</a>
                 <a class="<?= $currentPage === 'mcp.php' ? 'active' : '' ?>" href="mcp.php">MCP</a>

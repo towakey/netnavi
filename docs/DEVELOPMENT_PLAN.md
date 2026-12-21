@@ -178,6 +178,7 @@ Phase 1で必要な表に加え、後続フェーズで必要な表を初期マ�
 3. 最大8ステップ・100秒の時間予算・承認待ち（waiting_approval）を実装済み。
 4. Toolはdatetime_now、memory_search/save、schedule_search/create、web_search。schedule_createとweb_searchは承認必須。
 5. スキル連携はTool Callingによる動的選択ではなく、関連スキルをプロンプトへ同梱する簡易連携。外部送信のWebhookツールや削除系ツールは未実装。
+6. Tool Managerの画面はAgent画面から独立したTools画面（`public/tools.php`）とし、Agent画面は依頼実行・承認・履歴のみを担当する。
 
 ### Phase 6: Marketplace / MCP（実装済み）
 

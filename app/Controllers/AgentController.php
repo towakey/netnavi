@@ -9,7 +9,6 @@ use App\Core\Csrf;
 use App\Core\ServiceFactory;
 use App\Core\View;
 use App\Repositories\AgentRunRepository;
-use App\Repositories\ToolRepository;
 use App\Services\AgentService;
 
 final class AgentController
@@ -31,18 +30,6 @@ final class AgentController
         'skipped' => '拒否',
     ];
 
-    private const PERMISSION_LABELS = [
-        'safe' => '自動実行',
-        'approval' => '承認必須',
-        'admin' => '管理者のみ',
-    ];
-
-    private const MODE_LABELS = [
-        'ask' => '毎回確認',
-        'session' => 'セッション中のみ許可',
-        'always' => '常時許可',
-    ];
-
     private const REASON_LABELS = [
         'default_allow' => '既定の自動実行',
         'always' => '常時許可',
@@ -62,8 +49,6 @@ final class AgentController
         $user = $auth->user();
         $userId = (int)$user['id'];
 
-        $toolService = ServiceFactory::toolService($this->app);
-        $toolService->sync();
         $agentService = ServiceFactory::agentService($this->app);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -78,8 +63,6 @@ final class AgentController
                     'approve' => $this->resumeRun($agentService, $userId, true),
                     'reject' => $this->resumeRun($agentService, $userId, false),
                     'cancel' => $this->cancelRun($agentService, $userId),
-                    'toggle_tool' => $this->toggleTool(),
-                    'set_permission' => $this->setPermission($userId),
                     default => throw new \InvalidArgumentException('不明な操作です。'),
                 };
             } catch (\InvalidArgumentException $e) {
@@ -107,10 +90,6 @@ final class AgentController
             $pendingStep = $runs->pendingApprovalStep((int)$selectedRun['id']);
         }
 
-        $permissionManager = ServiceFactory::permissionManager($this->app);
-        $permissionOverview = $permissionManager->overviewForUser($userId, $toolService->allTools());
-        $permissionHistory = (new \App\Repositories\PermissionRepository($this->app->db()))->history($userId, 20);
-
         View::render($this->app, 'agent', [
             'title' => 'Agent',
             'user' => $user,
@@ -118,15 +97,8 @@ final class AgentController
             'selectedRun' => $selectedRun,
             'steps' => $steps,
             'pendingStep' => $pendingStep,
-            'tools' => $toolService->definitions(),
-            'toolService' => $toolService,
-            'permissionOverview' => $permissionOverview,
-            'permissionHistory' => $permissionHistory,
-            'lastToolUse' => $runs->lastExecutionByTool($userId),
             'statusLabels' => self::STATUS_LABELS,
             'stepStatusLabels' => self::STEP_STATUS_LABELS,
-            'permissionLabels' => self::PERMISSION_LABELS,
-            'modeLabels' => self::MODE_LABELS,
             'reasonLabels' => self::REASON_LABELS,
         ]);
     }
@@ -150,29 +122,6 @@ final class AgentController
     {
         $agentService->cancel($this->runId(), $userId);
         set_flash('実行をキャンセルしました。');
-    }
-
-    private function toggleTool(): void
-    {
-        $id = (int)($_POST['tool_row_id'] ?? 0);
-        if ($id <= 0) {
-            throw new \InvalidArgumentException('ツールIDが不正です。');
-        }
-        $enabled = (string)($_POST['enabled'] ?? '') === '1';
-        (new ToolRepository($this->app->db()))->setEnabled($id, $enabled);
-        set_flash($enabled ? 'ツールを有効化しました。' : 'ツールを無効化しました。');
-    }
-
-    /** 権限変更はユーザー操作のみ許可する。AIやツール実行経路からは到達しない。 */
-    private function setPermission(int $userId): void
-    {
-        $toolKey = trim((string)($_POST['tool_key'] ?? ''));
-        $mode = trim((string)($_POST['mode'] ?? ''));
-        if ($toolKey === '') {
-            throw new \InvalidArgumentException('ツールが指定されていません。');
-        }
-        ServiceFactory::permissionManager($this->app)->setMode($userId, $toolKey, $mode);
-        set_flash('権限設定を変更しました。');
     }
 
     private function flashForStatus(array $run): void
