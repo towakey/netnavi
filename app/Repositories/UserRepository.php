@@ -66,4 +66,10 @@ final class UserRepository
         $stmt = $this->pdo->prepare('UPDATE users SET password_hash = :hash, updated_at = CURRENT_TIMESTAMP WHERE id = :id');
         $stmt->execute(['hash' => $passwordHash, 'id' => $id]);
     }
+
+    public function updateFeedbackApiToken(int $id, string $encryptedToken): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET feedback_api_token_encrypted = :token, updated_at = CURRENT_TIMESTAMP WHERE id = :id');
+        $stmt->execute(['token' => $encryptedToken, 'id' => $id]);
+    }
 }

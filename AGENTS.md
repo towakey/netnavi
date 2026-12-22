@@ -65,7 +65,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
 - ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する。ツール定義のDB同期（tool_definitions）は agentService 生成時に自動で行われる（未登録ツールは安全側で要承認扱いになるため）
 - モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
-- LLMが明確な動作不良を判断した場合の記録はsafeツール `improvement_feedback` が `improvement_feedback` テーブルへ保存し、Feedback画面で最新100件を表示する。自動評価器や解決状態管理はない
+- LLMが明確な動作不良を判断した場合の記録はsafeツール `improvement_feedback` が `improvement_feedback` テーブルへ保存し、Feedback画面で最新100件を表示する。状態はopen/resolvedで画面から更新できる。`api/feedback.php` はユーザーごとの読み取り専用トークンで未対応/対応済みをJSON返し、トークンは暗号化保存・再発行できる。自動評価器はない
 
 ## セキュリティ
 

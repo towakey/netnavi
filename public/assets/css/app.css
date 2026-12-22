@@ -1467,6 +1467,21 @@ input[type="checkbox"] {
     margin-bottom: 0.8rem;
 }
 
+.feedback-devin-card {
+    margin-bottom: 1rem;
+}
+
+.feedback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin: 0 0 0.9rem;
+}
+
+.feedback-devin-card .feedback-actions {
+    margin-bottom: 0;
+}
+
 .skill-actions-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);

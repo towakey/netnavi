@@ -41,18 +41,41 @@ final class ImprovementFeedbackRepository
         return (int)$this->pdo->lastInsertId();
     }
 
-    public function latestForUser(int $userId, int $limit = 100): array
+    public function latestForUser(int $userId, int $limit = 100, ?string $status = null): array
     {
         $limit = max(1, min(200, $limit));
-        $stmt = $this->pdo->prepare(
-            'SELECT * FROM improvement_feedback
-             WHERE user_id = :user_id
-             ORDER BY id DESC
-             LIMIT ' . $limit
-        );
-        $stmt->execute(['user_id' => $userId]);
+        $sql = 'SELECT * FROM improvement_feedback WHERE user_id = :user_id';
+        $params = ['user_id' => $userId];
+        if ($status !== null) {
+            if (!in_array($status, ['open', 'resolved'], true)) {
+                throw new \InvalidArgumentException('フィードバック状態が不正です。');
+            }
+            $sql .= ' AND status = :status';
+            $params['status'] = $status;
+        }
+
+        $stmt = $this->pdo->prepare($sql . ' ORDER BY id DESC LIMIT ' . $limit);
+        $stmt->execute($params);
 
         return $stmt->fetchAll();
+    }
+
+    public function setStatusForUser(int $userId, int $id, string $status): void
+    {
+        if (!in_array($status, ['open', 'resolved'], true)) {
+            throw new \InvalidArgumentException('フィードバック状態が不正です。');
+        }
+
+        $stmt = $this->pdo->prepare(
+            "UPDATE improvement_feedback
+             SET status = :status,
+                 resolved_at = CASE WHEN :status = 'resolved' THEN CURRENT_TIMESTAMP ELSE NULL END
+             WHERE id = :id AND user_id = :user_id"
+        );
+        $stmt->execute(['status' => $status, 'id' => $id, 'user_id' => $userId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new \InvalidArgumentException('フィードバックが見つかりません。');
+        }
     }
 
     private function mask(string $value): string

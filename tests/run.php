@@ -167,6 +167,20 @@ check(($feedbackResult['recorded'] ?? false) === true, '改善フィードバッ
 $feedbackItems = $feedbackRepository->latestForUser($userId);
 check(count($feedbackItems) === 1 && $feedbackItems[0]['operation'] === 'chat', '改善フィードバックをユーザー単位で取得できること');
 check(!str_contains($feedbackItems[0]['observed_issue'], 'abcdef') && !str_contains($feedbackItems[0]['suspected_cause'], 'sk-or-secret'), '改善フィードバックのトークンがマスクされること');
+check($feedbackItems[0]['status'] === 'open', '改善フィードバックの初期状態が未対応であること');
+$feedbackRepository->setStatusForUser($userId, (int)$feedbackItems[0]['id'], 'resolved');
+$resolvedFeedback = $feedbackRepository->latestForUser($userId, 100, 'resolved');
+check(count($resolvedFeedback) === 1 && $resolvedFeedback[0]['resolved_at'] !== null, '改善フィードバックを対応済みにできること');
+check($feedbackRepository->latestForUser($userId, 100, 'open') === [], '状態で改善フィードバックを絞り込めること');
+$feedbackRepository->setStatusForUser($userId, (int)$feedbackItems[0]['id'], 'open');
+check($feedbackRepository->latestForUser($userId)[0]['resolved_at'] === null, '改善フィードバックを未対応へ戻せること');
+
+$secretKeyPath = sys_get_temp_dir() . '/netnavi-test-secret-' . bin2hex(random_bytes(4));
+$secretManager = new SecretManager($secretKeyPath);
+$feedbackApiToken = bin2hex(random_bytes(32));
+$users->updateFeedbackApiToken($userId, $secretManager->encrypt($feedbackApiToken));
+check($secretManager->decrypt((string)$users->find($userId)['feedback_api_token_encrypted']) === $feedbackApiToken, 'Feedback APIトークンを暗号化保存できること');
+unlink($secretKeyPath);
 $emptyFeedbackRejected = false;
 try {
     $feedbackTool->execute(['observed_issue' => '事象', 'suspected_cause' => ''], $userId);

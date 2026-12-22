@@ -61,7 +61,7 @@ Agent画面では自然言語の依頼をLLMが分析し、Tool Callingで複数
 
 Tools画面では、ChatとAgentが利用できるツールの有効化と実行権限を管理します。権限は3モード（毎回確認/セッション中のみ許可/常時許可）からツールごとに設定でき、削除・送信等の危険な操作は常時許可でも必ず確認が入ります。権限の変更はユーザー操作のみ可能で、AIが自分の権限を変更することはできません。
 
-Feedback画面には、ChatやAgentの動作が明確にうまくいかなかったとLLMが判断した内容と推定原因が記録されます。記録にはsafeツール `improvement_feedback` を使い、改善修正の材料として最新100件を確認できます。
+Feedback画面には、ChatやAgentの動作が明確にうまくいかなかったとLLMが判断した内容と推定原因が記録されます。記録にはsafeツール `improvement_feedback` を使い、最新100件を未対応/対応済みの状態つきで確認できます。画面上部の読み取り専用URLをDevinのsecret `NETNAVI_FEEDBACK_URL` に保存すると、Devinが未対応項目を `api/feedback.php` から直接確認できます。URLは再発行でき、トークンは暗号化して保存されます。
 
 Web検索は検索プロバイダー（HTML検索またはBrave Search API）をSettingsで選択でき、検索結果はクエリとの関連性で採点され、無関係な結果はLLMへ渡されません。関連性の高い結果はページ本文も取得し、地域・日付の不一致や情報源間の数値矛盾を検出して警告します。ページ取得はSSRF対策済みで、JavaScript描画サイトではmeta descriptionやStudio.Designの公開snapshotも補助利用し、抽出できない場合は理由つきの警告を返します。URL指定タスクに一致した検索結果は関連性スコアだけでは除外しません。
 
@@ -189,7 +189,7 @@ php cron/run.php --limit=20 --worker=local
 - Cronタスク実行基盤、排他制御、再試行、中断タスク回収、今日/明日の予定確認通知
 - Agent Engine（Tool Calling、複数ステップ実行、承認フロー、実行履歴）
 - Tools画面（Tool Managerによるツール有効化、権限モード、権限変更履歴の管理）
-- Feedback画面（LLMが記録した動作不良と推定原因の一覧）
+- Feedback画面（LLMが記録した動作不良と推定原因の一覧、対応状態管理、Devin向け読み取りAPI）
 - APIトークン・推定料金・エラー記録
 - CLI、バックアップ、簡易テスト
 
