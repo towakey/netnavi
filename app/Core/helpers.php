@@ -37,6 +37,30 @@ function get_flash(): ?array
     return is_array($flash) ? $flash : null;
 }
 
+function wants_json(): bool
+{
+    return str_contains((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+}
+
+function json_response(array $payload, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function json_flash_response(array $extra = []): never
+{
+    $flash = get_flash() ?? ['message' => '処理が完了しました。', 'type' => 'success'];
+    $type = (string)($flash['type'] ?? 'success');
+    json_response(array_merge([
+        'ok' => $type !== 'error',
+        'type' => $type,
+        'message' => (string)($flash['message'] ?? ''),
+    ], $extra), $type === 'error' ? 400 : 200);
+}
+
 function str_limit(string $value, int $length): string
 {
     if (mb_strlen($value) <= $length) {

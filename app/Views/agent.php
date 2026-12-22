@@ -19,6 +19,8 @@
     </form>
 </section>
 
+<div id="agent-async-status" class="agent-async-status" role="status" aria-live="polite" hidden></div>
+<div id="agent-results">
 <?php if ($selectedRun !== null): ?>
     <section class="card">
         <div class="schedule-list-header">
@@ -109,3 +111,4 @@
         </ul>
     <?php endif; ?>
 </section>
+</div>

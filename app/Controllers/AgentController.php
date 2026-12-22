@@ -55,11 +55,15 @@ final class AgentController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!Csrf::validate($_POST['csrf_token'] ?? null)) {
                 set_flash('CSRFトークンが無効です。画面を再読み込みしてください。', 'error');
+                if (wants_json()) {
+                    json_flash_response();
+                }
                 redirect('agent.php');
             }
 
+            $action = (string)($_POST['action'] ?? '');
             try {
-                match ((string)($_POST['action'] ?? '')) {
+                match ($action) {
                     'start' => $this->startRun($agentService, $userId),
                     'approve' => $this->resumeRun($agentService, $userId, true),
                     'reject' => $this->resumeRun($agentService, $userId, false),
@@ -70,6 +74,15 @@ final class AgentController
                 set_flash($e->getMessage(), 'error');
             } catch (\RuntimeException $e) {
                 set_flash($e->getMessage(), 'error');
+            }
+            if (wants_json()) {
+                $runId = (int)($_POST['run_id'] ?? 0);
+                $run = $runId > 0 ? (new AgentRunRepository($this->app->db()))->findForUser($runId, $userId) : null;
+                json_flash_response([
+                    'action' => $action,
+                    'run_id' => $runId > 0 ? $runId : null,
+                    'run_status' => $run['status'] ?? null,
+                ]);
             }
             redirect('agent.php' . (isset($_POST['run_id']) && (int)$_POST['run_id'] > 0 ? '?run=' . (int)$_POST['run_id'] : ''));
         }

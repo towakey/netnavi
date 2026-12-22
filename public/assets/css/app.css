@@ -2062,6 +2062,25 @@ input[type="checkbox"] {
     background: rgba(70, 255, 176, 0.06);
 }
 
+
+.agent-async-status {
+    margin-bottom: 1rem;
+    border: 1px solid rgba(79, 140, 255, 0.35);
+    border-radius: 12px;
+    padding: 0.75rem 1rem;
+    color: var(--muted);
+    background: rgba(79, 140, 255, 0.08);
+}
+
+.form-busy {
+    opacity: 0.72;
+}
+
+.form-status {
+    margin-left: 0.75rem;
+    font-size: 0.86rem;
+}
+
 .agent-result-body {
     line-height: 1.72;
     overflow-wrap: anywhere;

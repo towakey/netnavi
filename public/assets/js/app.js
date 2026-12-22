@@ -2,12 +2,14 @@
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
     // data-confirm付きフォームは送信前に確認ダイアログを出す（CSPによりインラインhandlerは使えない）
-    document.querySelectorAll('form[data-confirm]').forEach((form) => {
-        form.addEventListener('submit', (event) => {
-            if (!window.confirm(form.dataset.confirm)) {
-                event.preventDefault();
-            }
-        });
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !form.dataset.confirm) {
+            return;
+        }
+        if (!window.confirm(form.dataset.confirm)) {
+            event.preventDefault();
+        }
     });
 
     // PWAインストール用の最小Service Worker（キャッシュなし・認証画面を汚染しない）
@@ -21,6 +23,8 @@
     setupModelSettings();
     setupChat();
     setupAgentMarkdown();
+    setupAgentForms();
+    setupSettingsForms();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
 
     // assistant/Agent結果をMarkdownとして描画する。生テキストは要素のrawMarkdownに保持できる。
@@ -40,6 +44,182 @@
 
     function setupAgentMarkdown() {
         document.querySelectorAll('[data-markdown]').forEach((body) => renderMarkdownElement(body));
+    }
+
+    function showFlash(message, type) {
+        const main = document.querySelector('.main-panel');
+        if (!main || !message) {
+            return;
+        }
+        main.querySelectorAll(':scope > .flash[data-autohide]').forEach((flash) => flash.remove());
+        const flash = document.createElement('div');
+        flash.className = `flash ${type === 'error' ? 'error' : 'success'}`;
+        flash.dataset.autohide = '1';
+        flash.textContent = message;
+        const scanline = main.querySelector(':scope > .scanline');
+        if (scanline) {
+            scanline.insertAdjacentElement('afterend', flash);
+        } else {
+            main.prepend(flash);
+        }
+        window.setTimeout(() => {
+            flash.classList.add('flash-hidden');
+            window.setTimeout(() => flash.remove(), 200);
+        }, 4000);
+    }
+
+    function formDataWithSubmitter(form, submitter) {
+        const data = new FormData(form);
+        if (submitter && submitter.name) {
+            data.append(submitter.name, submitter.value);
+        }
+        return data;
+    }
+
+    function setFormBusy(form, busy) {
+        form.classList.toggle('form-busy', busy);
+        form.querySelectorAll('button[type="submit"]').forEach((button) => {
+            button.disabled = busy;
+        });
+    }
+
+    async function postFormJson(form, submitter) {
+        const actionUrl = new URL(form.getAttribute('action') || window.location.href, window.location.href);
+        const response = await fetch(actionUrl, {
+            method: 'POST',
+            body: formDataWithSubmitter(form, submitter),
+            headers: {'Accept': 'application/json'},
+            credentials: 'same-origin',
+        });
+        const payload = await response.json().catch(() => null);
+        if (!payload) {
+            throw new Error('サーバー応答を読み取れませんでした。');
+        }
+        return payload;
+    }
+
+    async function refreshAgentResults(runId) {
+        const response = await fetch(`agent.php?run=${encodeURIComponent(runId)}`, {cache: 'no-store', credentials: 'same-origin'});
+        if (!response.ok) {
+            throw new Error('実行結果を再読み込みできませんでした。');
+        }
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const fresh = doc.querySelector('#agent-results');
+        const current = document.querySelector('#agent-results');
+        if (!fresh || !current) {
+            throw new Error('実行結果の表示領域が見つかりません。');
+        }
+        current.replaceWith(fresh);
+        window.history.replaceState(null, '', `agent.php?run=${encodeURIComponent(runId)}`);
+        setupAgentMarkdown();
+    }
+
+    function setupAgentForms() {
+        if (!document.getElementById('agent-results')) {
+            return;
+        }
+        document.addEventListener('submit', async (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) || !(form.getAttribute('action') || '').includes('agent.php') || event.defaultPrevented) {
+                return;
+            }
+            event.preventDefault();
+            const status = document.getElementById('agent-async-status');
+            const submitter = event.submitter;
+            const action = submitter && submitter.name === 'action' ? submitter.value : new FormData(form).get('action');
+            setFormBusy(form, true);
+            if (status) {
+                status.hidden = false;
+                status.textContent = action === 'start' ? 'Agentを実行しています。ページはこのまま操作できます…' : '処理しています…';
+            }
+            try {
+                const payload = await postFormJson(form, submitter);
+                showFlash(payload.message, payload.type);
+                const runId = Number(payload.run_id || 0);
+                if (runId > 0) {
+                    try {
+                        await refreshAgentResults(runId);
+                    } catch (_) {
+                        showFlash('操作は完了しましたが、表示の更新に失敗しました。ページを再読み込みしてください。', 'error');
+                    }
+                }
+                if (payload.ok && action === 'start') {
+                    const objective = form.querySelector('textarea[name="objective"]');
+                    if (objective) {
+                        objective.value = '';
+                    }
+                }
+            } catch (_) {
+                showFlash('通信に失敗しました。結果はページ再読み込みで確認してください。', 'error');
+            } finally {
+                if (status) {
+                    status.hidden = true;
+                    status.textContent = '';
+                }
+                setFormBusy(form, false);
+            }
+        });
+    }
+
+    async function refreshSettingsCard(action) {
+        const selectors = {
+            openrouter: '#settings-openrouter',
+            search: '#settings-search',
+            apply_update: '#settings-update',
+        };
+        const selector = selectors[action];
+        if (!selector) {
+            return;
+        }
+        const response = await fetch('settings.php', {cache: 'no-store', credentials: 'same-origin'});
+        if (!response.ok) {
+            return;
+        }
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const fresh = doc.querySelector(selector);
+        const current = document.querySelector(selector);
+        if (fresh && current) {
+            current.replaceWith(fresh);
+        }
+    }
+
+    function setupSettingsForms() {
+        const root = document.querySelector('.settings-layout');
+        if (!root) {
+            return;
+        }
+        document.addEventListener('submit', async (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement) || !root.contains(form) || event.defaultPrevented) {
+                return;
+            }
+            event.preventDefault();
+            const submitter = event.submitter;
+            const action = new FormData(form).get('action');
+            const status = document.createElement('span');
+            status.className = 'form-status muted';
+            status.setAttribute('role', 'status');
+            status.textContent = '保存中…';
+            if (submitter) {
+                submitter.insertAdjacentElement('afterend', status);
+            }
+            setFormBusy(form, true);
+            try {
+                const payload = await postFormJson(form, submitter);
+                showFlash(payload.message, payload.type);
+                if (payload.ok) {
+                    form.querySelectorAll('input[type="password"]').forEach((input) => {
+                        input.value = '';
+                    });
+                    await refreshSettingsCard(String(action || '')).catch(() => {});
+                }
+            } catch (_) {
+                showFlash('設定の保存に失敗しました。', 'error');
+            } finally {
+                status.remove();
+                setFormBusy(form, false);
+            }
+        });
     }
 
     function setupSidebar() {

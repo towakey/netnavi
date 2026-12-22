@@ -29,6 +29,9 @@ final class SettingsController
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!Csrf::validate($_POST['csrf_token'] ?? null)) {
                 set_flash('CSRFトークンが無効です。画面を再読み込みしてください。', 'error');
+                if (wants_json()) {
+                    json_flash_response();
+                }
                 redirect('settings.php');
             }
 
@@ -45,6 +48,9 @@ final class SettingsController
                 };
             } catch (\InvalidArgumentException|\RuntimeException $e) {
                 set_flash($e->getMessage(), 'error');
+            }
+            if (wants_json()) {
+                json_flash_response(['action' => $action]);
             }
             redirect('settings.php');
         }
