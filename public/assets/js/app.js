@@ -20,7 +20,27 @@
     setupSettingsNav();
     setupModelSettings();
     setupChat();
+    setupAgentMarkdown();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
+
+    // assistant/Agent結果をMarkdownとして描画する。生テキストは要素のrawMarkdownに保持できる。
+    function renderMarkdownElement(body) {
+        const raw = typeof body.rawMarkdown === 'string' ? body.rawMarkdown : body.textContent;
+        if (!raw || !raw.trim() || typeof window.marked === 'undefined' || typeof window.DOMPurify === 'undefined') {
+            return;
+        }
+        const html = window.DOMPurify.sanitize(window.marked.parse(raw, {breaks: true, gfm: true}));
+        body.innerHTML = html;
+        body.classList.add('markdown-body');
+        body.querySelectorAll('a[href]').forEach((link) => {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        });
+    }
+
+    function setupAgentMarkdown() {
+        document.querySelectorAll('[data-markdown]').forEach((body) => renderMarkdownElement(body));
+    }
 
     function setupSidebar() {
         const toggle = document.querySelector('.nav-collapse-toggle');
@@ -641,22 +661,6 @@
             scrollToEnd();
         };
 
-        // assistantの回答をMarkdownとして描画する。生テキストは要素のrawMarkdownに保持し、
-        // 描画後もtextContentが生のまま保たれるわけではない点に注意。
-        const renderMarkdownBody = (body) => {
-            const raw = typeof body.rawMarkdown === 'string' ? body.rawMarkdown : body.textContent;
-            if (!raw || !raw.trim() || typeof window.marked === 'undefined' || typeof window.DOMPurify === 'undefined') {
-                return;
-            }
-            const html = window.DOMPurify.sanitize(window.marked.parse(raw, {breaks: true, gfm: true}));
-            body.innerHTML = html;
-            body.classList.add('markdown-body');
-            body.querySelectorAll('a[href]').forEach((link) => {
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-            });
-        };
-
         // ストリーミング中の再描画は高頻度になりうるので間引く
         const scheduleMarkdownRender = (body) => {
             if (body._mdTimer) {
@@ -664,7 +668,7 @@
             }
             body._mdTimer = setTimeout(() => {
                 body._mdTimer = null;
-                renderMarkdownBody(body);
+                renderMarkdownElement(body);
                 scrollToEnd();
             }, 250);
         };
@@ -707,7 +711,7 @@
                     clearTimeout(assistantBody._mdTimer);
                     assistantBody._mdTimer = null;
                 }
-                renderMarkdownBody(assistantBody);
+                renderMarkdownElement(assistantBody);
                 if (event.result && event.result.conversation_id) {
                     conversationInput.value = event.result.conversation_id;
                 }
@@ -720,7 +724,7 @@
 
         // 履歴のassistantメッセージをMarkdown描画する。ユーザー発言は平文のまま。
         messageList.querySelectorAll('.message.assistant .message-body').forEach((body) => {
-            renderMarkdownBody(body);
+            renderMarkdownElement(body);
         });
 
         // ページ表示時点で承認待ちがある場合は入力を止める。応答メッセージは承認操作時に作る。

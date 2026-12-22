@@ -58,7 +58,7 @@
         <?php if ($selectedRun['status'] === 'completed'): ?>
             <div class="agent-result">
                 <h3>結果</h3>
-                <p><?= nl2br(e((string)$selectedRun['result'])) ?></p>
+                <div class="agent-result-body" data-markdown><?= e((string)$selectedRun['result']) ?></div>
             </div>
         <?php elseif ($selectedRun['status'] === 'failed'): ?>
             <div class="agent-result error">

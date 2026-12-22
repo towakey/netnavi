@@ -57,7 +57,7 @@ $navIcon = static function (string $name): string {
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
     <link rel="stylesheet" href="assets/css/app.css?v=<?= e((string)$assetVersion) ?>">
-<?php if ($currentPage === 'chat.php'): ?>
+<?php if (in_array($currentPage, ['chat.php', 'agent.php'], true)): ?>
     <script src="assets/vendor/marked.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
     <script src="assets/vendor/purify.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
 <?php endif; ?>

@@ -2062,6 +2062,16 @@ input[type="checkbox"] {
     background: rgba(70, 255, 176, 0.06);
 }
 
+.agent-result-body {
+    line-height: 1.72;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.agent-result-body.markdown-body {
+    white-space: normal;
+}
+
 .agent-result.error {
     border-color: rgba(255, 92, 122, 0.4);
     background: rgba(255, 92, 122, 0.06);
