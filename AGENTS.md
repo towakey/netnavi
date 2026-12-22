@@ -62,7 +62,7 @@ MSYS_NO_PATHCONV=1 wsl bash /mnt/c/xampp/htdocs/netnavi/upload-to-server.sh
 - チャットの承認は chat.php のカードUIから `api/chat_resume.php` へ。承認待ち中は新規送信を拒否し、リロード時はサーバー側レンダリングでカードを復元する
 - 承認は条件付きUPDATEで原子的に取得してから実行する（二重承認・二重実行防止）。`approval_expires_at` を過ぎた承認待ちは失効
 - LLM応答のtool_callは `call_<step_id>` へ正規化して会話を再構築する。空のargumentsは `[]` ではなく `{}` として送る（厳格なプロバイダ対策）
-- 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定
+- 実行は同一リクエスト内で同期ループ。max_steps=8・100秒予算。`set_time_limit(180)` をコントローラで指定。ステップ上限到達時はツールなしで途中結果の最終回答生成を試す
 - ツール追加は app/Tools に ToolInterface 実装を作り ServiceFactory::toolService へ登録 + permission_level を定義する。ツール定義のDB同期（tool_definitions）は agentService 生成時に自動で行われる（未登録ツールは安全側で要承認扱いになるため）
 - モデルのツール対応はOpenRouter `supported_parameters` 由来でSettingsにバッジ表示する
 - LLMが明確な動作不良を判断した場合の記録はsafeツール `improvement_feedback` が `improvement_feedback` テーブルへ保存し、Feedback画面で最新100件を表示する。状態はopen/resolvedで画面から更新できる。`api/feedback.php` はユーザーごとの読み取り専用トークンで未対応/対応済みをJSON返し、トークンは暗号化保存・再発行できる。自動評価器はない

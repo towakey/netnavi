@@ -272,7 +272,20 @@ final class AgentService
                 }
             }
 
-            $this->runs->fail($runId, '最大ステップ数（' . (int)$run['max_steps'] . '）に達したため中断しました。', $stepNumber);
+            if ($stepNumber >= (int)$run['max_steps']) {
+                $messages[] = [
+                    'role' => 'user',
+                    'content' => 'ステップ上限に達しました。これ以上ツールは使えません。ここまでのツール結果だけを根拠に、目的を達成できた部分と不足している部分を明示しながら、日本語で簡潔な最終回答を返してください。',
+                ];
+                $finalResponse = $this->complete($userId, $messages, (string)$model['model_id'], [], $model, $isChat, $onEvent);
+                $content = trim((string)$finalResponse['content']);
+                if ($content !== '') {
+                    $this->runs->complete($runId, $content, $stepNumber);
+                    return $this->runs->findForUser($runId, $userId);
+                }
+            }
+
+            $this->runs->fail($runId, '最大ステップ数（' . (int)$run['max_steps'] . '）に達し、途中結果から最終回答も生成できませんでした。', $stepNumber);
         } catch (\Throwable $e) {
             $current = $this->runs->findForUser($runId, $userId);
             if ($current !== null && in_array($current['status'], ['running', 'pending'], true)) {

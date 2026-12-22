@@ -601,6 +601,20 @@ $run = $loopAgent->start($userId, '無限ループテスト');
 check($run['status'] === 'failed', '無限ループが中断されること');
 check(str_contains((string)$run['error_message'], '繰り返') || str_contains((string)$run['error_message'], '最大ステップ数'), '反復または最大ステップ数で中断されること');
 
+// 上限到達時はツールを外して最終回答を生成する
+$scriptedLlm->captured = [];
+$scriptedLlm->responses = [
+    ['content' => '', 'tool_calls' => agentToolCall('memory_search', ['query' => '上限確認1'])],
+    ['content' => '', 'tool_calls' => agentToolCall('memory_search', ['query' => '上限確認2'])],
+    ['content' => '途中結果を整理しました。', 'tool_calls' => []],
+];
+$limitedAgent = new AgentService($agentRuns, $toolService, $modelsRepository, $apiUsage, $scriptedLlm, $personalities, null, null, 2, 100, null, 30, new PermissionManager(new PermissionRepository($pdo), new ToolRepository($pdo)));
+$run = $limitedAgent->start($userId, '上限確認テスト');
+check($run['status'] === 'completed', '最大ステップ到達時に途中結果で完了できること');
+check(str_contains((string)$run['result'], '途中結果'), '上限到達時の最終回答が保存されること');
+$lastOptions = end($scriptedLlm->captured)['options'];
+check(!isset($lastOptions['tools']), '上限到達後の最終回答ではツール定義を送らないこと');
+
 // 無効化ツール: 実行せずエラー結果を返す
 $datetimeRow = $toolRepository->findByKey('datetime_now');
 $toolRepository->setEnabled((int)$datetimeRow['id'], false);
