@@ -9,6 +9,7 @@ use App\Core\Csrf;
 use App\Core\ServiceFactory;
 use App\Core\View;
 use App\Repositories\MemoryRepository;
+use App\Repositories\ModelSettingsRepository;
 
 final class MemoryController
 {
@@ -72,6 +73,7 @@ final class MemoryController
             'activeFilter' => $status,
             'categoryLabels' => self::CATEGORY_LABELS,
             'statusLabels' => self::STATUS_LABELS,
+            'memoryModel' => (new ModelSettingsRepository($this->app->db()))->forPurpose('memory'),
         ]);
     }
 

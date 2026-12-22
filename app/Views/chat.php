@@ -3,7 +3,7 @@
         <p class="eyebrow">LINK ESTABLISHED</p>
         <h1>Chat</h1>
         <p class="muted">
-            <?= e($personality['name'] ?? 'NETNAVI') ?> / <code><?= e($chatModel['model_id'] ?? 'model未設定') ?></code>
+            <?= e($personality['name'] ?? 'NETNAVI') ?> / 使用モデル（chat）: <code><?= e($chatModel['model_id'] ?? 'model未設定') ?></code>
         </p>
         <details class="chat-tools-detail">
             <summary>利用可能なツール（<?= count($enabledTools) ?>件）</summary>

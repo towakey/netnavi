@@ -9,6 +9,7 @@ use App\Core\Csrf;
 use App\Core\ServiceFactory;
 use App\Core\View;
 use App\Repositories\AgentRunRepository;
+use App\Repositories\ModelSettingsRepository;
 use App\Services\AgentService;
 
 final class AgentController
@@ -100,6 +101,7 @@ final class AgentController
             'statusLabels' => self::STATUS_LABELS,
             'stepStatusLabels' => self::STEP_STATUS_LABELS,
             'reasonLabels' => self::REASON_LABELS,
+            'analysisModel' => (new ModelSettingsRepository($this->app->db()))->forPurpose('analysis'),
         ]);
     }
 

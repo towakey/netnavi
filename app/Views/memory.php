@@ -2,7 +2,7 @@
     <div>
         <p class="eyebrow">LONG-TERM MEMORY</p>
         <h1>Memory</h1>
-        <p class="muted">会話から抽出された記憶と手動メモを管理します。有効な記憶だけがチャットへ反映されます。</p>
+        <p class="muted">会話から抽出された記憶と手動メモを管理します。有効な記憶だけがチャットへ反映されます。自動抽出の使用モデル（memory）: <code><?= e($memoryModel['model_id'] ?? 'model未設定') ?></code></p>
     </div>
 </header>
 

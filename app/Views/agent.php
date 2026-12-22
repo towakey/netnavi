@@ -2,7 +2,7 @@
     <div>
         <p class="eyebrow">AGENT ENGINE</p>
         <h1>Agent</h1>
-        <p class="muted">依頼内容を分析し、必要なツールを選んで実行します。影響の大きい操作は承認後にのみ実行されます。利用ツールと権限は <a href="tools.php">Tools</a> で管理します。</p>
+        <p class="muted">依頼内容を分析し、必要なツールを選んで実行します。影響の大きい操作は承認後にのみ実行されます。使用モデル（analysis）: <code><?= e($analysisModel['model_id'] ?? 'model未設定') ?></code> / 利用ツールと権限は <a href="tools.php">Tools</a> で管理します。</p>
     </div>
 </header>
 
