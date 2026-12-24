@@ -25,6 +25,7 @@
     setupAgentMarkdown();
     setupAgentForms();
     setupSettingsForms();
+    setupThemeSettings();
     document.querySelector('.main-nav a.active')?.scrollIntoView({block: 'nearest', inline: 'center'});
 
     // assistant/Agent結果をMarkdownとして描画する。生テキストは要素のrawMarkdownに保持できる。
@@ -211,6 +212,9 @@
                     form.querySelectorAll('input[type="password"]').forEach((input) => {
                         input.value = '';
                     });
+                    if (action === 'theme') {
+                        reloadThemeStylesheet();
+                    }
                     await refreshSettingsCard(String(action || '')).catch(() => {});
                 }
             } catch (_) {
@@ -219,6 +223,47 @@
                 status.remove();
                 setFormBusy(form, false);
             }
+        });
+    }
+
+    function reloadThemeStylesheet() {
+        const link = document.getElementById('theme-css');
+        if (!link) {
+            return;
+        }
+        const url = new URL(link.href, window.location.href);
+        url.searchParams.set('v', String(Date.now()));
+        link.href = url.toString();
+        const bgInput = document.querySelector('#settings-theme [data-theme-color="bg"]');
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (bgInput && meta) {
+            meta.setAttribute('content', bgInput.value);
+        }
+    }
+
+    function setupThemeSettings() {
+        const form = document.getElementById('settings-theme');
+        const preset = document.getElementById('theme-preset');
+        if (!form || !preset) {
+            return;
+        }
+        const inputs = Array.from(form.querySelectorAll('[data-theme-color]'));
+        preset.addEventListener('change', () => {
+            if (preset.value === 'custom') {
+                return;
+            }
+            const option = preset.selectedOptions[0];
+            inputs.forEach((input) => {
+                const color = option.dataset[input.dataset.themeColor];
+                if (color) {
+                    input.value = color;
+                }
+            });
+        });
+        inputs.forEach((input) => {
+            input.addEventListener('input', () => {
+                preset.value = 'custom';
+            });
         });
     }
 

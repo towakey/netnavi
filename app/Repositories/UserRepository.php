@@ -72,4 +72,10 @@ final class UserRepository
         $stmt = $this->pdo->prepare('UPDATE users SET feedback_api_token_encrypted = :token, updated_at = CURRENT_TIMESTAMP WHERE id = :id');
         $stmt->execute(['token' => $encryptedToken, 'id' => $id]);
     }
+
+    public function updateThemeSettings(int $id, string $themeSettingsJson): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET theme_settings_json = :theme, updated_at = CURRENT_TIMESTAMP WHERE id = :id');
+        $stmt->execute(['theme' => $themeSettingsJson, 'id' => $id]);
+    }
 }

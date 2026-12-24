@@ -9,6 +9,7 @@
 <section class="settings-layout">
     <nav class="settings-nav" aria-label="設定メニュー">
         <a href="#settings-personality">人格設定</a>
+        <a href="#settings-theme">テーマカラー</a>
         <a href="#settings-openrouter">OpenRouter APIキー</a>
         <a href="#settings-search">Web検索</a>
         <a href="#settings-models">モデル</a>
@@ -51,6 +52,33 @@
                 </label>
                 <button class="primary-button" type="submit">人格設定を保存</button>
             <?php endif; ?>
+        </form>
+
+        <form id="settings-theme" class="card" method="post" action="settings.php">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="theme">
+            <h2>テーマカラー</h2>
+            <p class="muted">プリセットを選ぶか、色を個別に編集して保存できます。色を編集するとカスタムテーマとして保存されます。</p>
+            <label>プリセット
+                <select name="preset" id="theme-preset">
+                    <option value="custom" <?= $theme['preset'] === 'custom' ? 'selected' : '' ?>>カスタム</option>
+                    <?php foreach ($themePresets as $presetKey => $preset): ?>
+                        <option value="<?= e($presetKey) ?>" <?= $theme['preset'] === $presetKey ? 'selected' : '' ?>
+                            <?php foreach ($preset['colors'] as $colorKey => $color): ?>
+                                data-<?= e($colorKey) ?>="<?= e($color) ?>"
+                            <?php endforeach; ?>
+                        ><?= e($preset['label']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <div class="theme-color-grid">
+                <?php foreach ($themeColorLabels as $colorKey => $label): ?>
+                    <label><?= e($label) ?>
+                        <input type="color" name="colors[<?= e($colorKey) ?>]" value="<?= e($theme['colors'][$colorKey]) ?>" data-theme-color="<?= e($colorKey) ?>">
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <button class="primary-button" type="submit">テーマを保存</button>
         </form>
 
         <form id="settings-openrouter" class="card" method="post" action="settings.php" autocomplete="off">

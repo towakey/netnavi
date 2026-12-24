@@ -2005,5 +2005,25 @@ HTML;
     }
 }
 
+
+$themeService = new App\Services\ThemeService();
+$presetTheme = $themeService->validateInput(['preset' => 'violet']);
+check($presetTheme['preset'] === 'violet' && $presetTheme['colors'] === App\Services\ThemeService::PRESETS['violet']['colors'], 'テーマ: プリセット保存');
+$customTheme = $themeService->validateInput([
+    'preset' => 'custom',
+    'colors' => ['bg' => '101010', 'panel' => '#202020', 'text' => '#EEEEEE', 'cyan' => '#abcdef', 'blue' => '#123456'],
+]);
+check($customTheme['preset'] === 'custom' && $customTheme['colors']['bg'] === '#101010', 'テーマ: カスタム色の正規化');
+check($themeService->forUser(['theme_settings_json' => $themeService->encode($customTheme)])['colors'] === $customTheme['colors'], 'テーマ: 保存JSONを読めること');
+$invalidTheme = false;
+try {
+    $themeService->validateInput(['preset' => 'custom', 'colors' => ['bg' => 'red']]);
+} catch (InvalidArgumentException) {
+    $invalidTheme = true;
+}
+check($invalidTheme, 'テーマ: 不正色を拒否');
+$themeCss = $themeService->renderCss($themeService->defaults());
+check(str_contains($themeCss, '--cyan-rgb:64,220,255') && str_contains($themeCss, '--bg:#07111f'), 'テーマ: CSS変数を出力');
+
 echo "All tests passed.
 ";

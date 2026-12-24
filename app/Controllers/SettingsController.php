@@ -13,6 +13,7 @@ use App\Repositories\PersonalityRepository;
 use App\Repositories\SystemSettingRepository;
 use App\Repositories\UserRepository;
 use App\Services\OpenRouterService;
+use App\Services\ThemeService;
 use App\Services\UpdateService;
 
 final class SettingsController
@@ -39,6 +40,7 @@ final class SettingsController
             try {
                 match ($action) {
                     'personality' => $this->updatePersonality(),
+                    'theme' => $this->updateTheme((int)$auth->user()['id']),
                     'models' => $this->updateModels(),
                     'openrouter' => $this->updateOpenRouterKey(),
                     'search' => $this->updateSearch(),
@@ -68,6 +70,9 @@ final class SettingsController
             'title' => 'Settings',
             'user' => $user,
             'personality' => (new PersonalityRepository($this->app->db()))->active(),
+            'theme' => (new ThemeService())->forUser($user),
+            'themePresets' => ThemeService::PRESETS,
+            'themeColorLabels' => ThemeService::COLOR_LABELS,
             'models' => (new ModelSettingsRepository($this->app->db()))->all(),
             'openRouterStatus' => $this->openRouterStatus(),
             'availableModels' => $modelList['models'],
@@ -104,6 +109,14 @@ final class SettingsController
             'custom_instructions' => (string)($_POST['custom_instructions'] ?? ''),
         ]);
         set_flash('人格設定を更新しました。');
+    }
+
+    private function updateTheme(int $userId): void
+    {
+        $themeService = new ThemeService();
+        $theme = $themeService->validateInput($_POST);
+        (new UserRepository($this->app->db()))->updateThemeSettings($userId, $themeService->encode($theme));
+        set_flash('テーマカラーを保存しました。');
     }
 
     private function updateModels(): void

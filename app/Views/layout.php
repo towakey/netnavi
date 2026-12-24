@@ -14,6 +14,7 @@ if (preg_match('/\A[0-9a-f]{7,40}\z/', $deployedCommit) === 1) {
 }
 $unreadNotifications = [];
 $unreadNotificationCount = 0;
+$themeColors = (new App\Services\ThemeService())->forUser($user)['colors'];
 if ($user !== null) {
     $notificationRepository = new App\Repositories\NotificationRepository($app->db());
     $unreadNotifications = $notificationRepository->unreadForUser((int)$user['id'], 5);
@@ -50,13 +51,14 @@ $navIcon = static function (string $name): string {
     <title><?= e($title) ?> | NETNAVI</title>
     <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
-    <meta name="theme-color" content="#07111f">
+    <meta name="theme-color" content="<?= e($themeColors['bg']) ?>">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="NETNAVI">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
     <link rel="stylesheet" href="assets/css/app.css?v=<?= e((string)$assetVersion) ?>">
+    <link id="theme-css" rel="stylesheet" href="theme.css.php">
 <?php if (in_array($currentPage, ['chat.php', 'agent.php'], true)): ?>
     <script src="assets/vendor/marked.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
     <script src="assets/vendor/purify.min.js?v=<?= e((string)$assetVersion) ?>" defer></script>
